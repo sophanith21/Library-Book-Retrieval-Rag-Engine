@@ -181,7 +181,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: app
     ports:
-      - '5432:5432'
+      - '5433:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
