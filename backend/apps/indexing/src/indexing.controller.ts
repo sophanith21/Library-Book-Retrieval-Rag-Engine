@@ -59,10 +59,7 @@ export class IndexingController {
   }
 
   @MessagePattern(PATTERNS.INDEXING.EMBED_BOOK)
-  async embedBook(
-    @Payload() dto: EmbedBookDto,
-    @Ctx() ctx: RmqContext,
-  ) {
+  async embedBook(@Payload() dto: EmbedBookDto, @Ctx() ctx: RmqContext) {
     try {
       return await this.indexingService.embedBook(dto);
     } finally {

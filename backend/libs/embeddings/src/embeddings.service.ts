@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-export type EmbeddingProvider = 'tei' | 'openai' | 'ollama' | 'huggingface' | 'none';
+export type EmbeddingProvider =
+  'tei' | 'openai' | 'ollama' | 'huggingface' | 'none';
 
 export const DEFAULT_EMBEDDING_MODEL = 'BAAI/bge-small-en-v1.5';
 export const DEFAULT_EMBEDDING_DIM = 384;
