@@ -23,7 +23,6 @@ import { firstValueFrom, TimeoutError, timeout } from 'rxjs';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { CurrentToken } from './current-token.decorator';
 
-
 @Controller('auth')
 export class AuthGatewayController {
   constructor(@Inject(SERVICES.AUTH) private readonly client: ClientProxy) {}
@@ -59,7 +58,6 @@ export class AuthGatewayController {
     }
   }
 }
-
 
 function toHttpException(err: unknown): HttpException {
   if (err instanceof TimeoutError) {

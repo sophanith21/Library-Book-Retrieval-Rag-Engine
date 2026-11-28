@@ -9,6 +9,15 @@ describe('EmbeddingService', () => {
   const originalEnv = process.env;
   const originalFetch = global.fetch;
 
+  const parseJsonBody = (
+    body: BodyInit | null | undefined,
+  ): { inputs: string[] } => {
+    if (typeof body !== 'string') {
+      throw new Error('expected string request body');
+    }
+    return JSON.parse(body) as { inputs: string[] };
+  };
+
   beforeEach(() => {
     process.env = { ...originalEnv };
     jest.restoreAllMocks();
@@ -35,13 +44,18 @@ describe('EmbeddingService', () => {
     process.env.EMBEDDING_DIMENSIONS = '2';
     process.env.EMBEDDING_BATCH_SIZE = '2';
 
-    const fetchMock = jest.fn().mockImplementation(async (_url, init) => {
-      const body = JSON.parse(init.body as string) as { inputs: string[] };
-      return {
-        ok: true,
-        json: async () => body.inputs.map(() => [3, 4]),
-      };
-    });
+    const fetchMock = jest
+      .fn<
+        Promise<{ ok: boolean; json: () => Promise<number[][]> }>,
+        [unknown, RequestInit?]
+      >()
+      .mockImplementation((_url, init) => {
+        const body = parseJsonBody(init?.body);
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve(body.inputs.map(() => [3, 4])),
+        });
+      });
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const service = new EmbeddingService();
@@ -62,18 +76,22 @@ describe('EmbeddingService', () => {
     process.env.EMBEDDING_PROVIDER = 'tei';
     process.env.EMBEDDING_DIMENSIONS = '2';
 
-    const fetchMock = jest.fn().mockResolvedValue({
-      ok: true,
-      json: async () => [[1, 0]],
-    });
+    const fetchMock = jest
+      .fn<
+        Promise<{ ok: boolean; json: () => Promise<number[][]> }>,
+        [unknown, RequestInit?]
+      >()
+      .mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve([[1, 0]]),
+      });
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const service = new EmbeddingService();
     await service.embedQuery('quantum computation');
 
-    const sentBody = JSON.parse(
-      (fetchMock.mock.calls[0][1] as RequestInit).body as string,
-    ) as { inputs: string[] };
+    const callInit = fetchMock.mock.calls[0]?.[1];
+    const sentBody = parseJsonBody(callInit?.body);
     expect(sentBody.inputs).toEqual([
       `${DEFAULT_BGE_QUERY_PREFIX}quantum computation`,
     ]);
@@ -85,8 +103,8 @@ describe('EmbeddingService', () => {
 
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
-      json: async () => [[0.1, 0.2]],
-    }) as unknown as typeof fetch;
+      json: () => Promise.resolve([[0.1, 0.2]]),
+    });
 
     const service = new EmbeddingService();
     await expect(service.embedDocuments(['hello'])).rejects.toThrow(

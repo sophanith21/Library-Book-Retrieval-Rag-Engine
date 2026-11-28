@@ -79,11 +79,7 @@ describe('RetrievalService (dense search append)', () => {
 
     expect(bm25Repo.rankBooks).not.toHaveBeenCalled();
     expect(embeddings.embedQuery).toHaveBeenCalledWith('quantum superposition');
-    expect(denseRepo.rankBooks).toHaveBeenCalledWith(
-      expect.any(Array),
-      5,
-      0,
-    );
+    expect(denseRepo.rankBooks).toHaveBeenCalledWith(expect.any(Array), 5, 0);
     expect(denseRepo.rankChunks).toHaveBeenCalledWith(expect.any(Array), 10);
     expect(res.model).toBe('BAAI/bge-small-en-v1.5');
     expect(res.total).toBe(1);

@@ -70,9 +70,7 @@ export function initTelemetry(defaultServiceName: string): NodeSDK | null {
   );
 
   const shutdown = () => {
-    sdk
-      ?.shutdown()
-      .catch((err) => console.error('OTel shutdown error:', err));
+    sdk?.shutdown().catch((err) => console.error('OTel shutdown error:', err));
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);

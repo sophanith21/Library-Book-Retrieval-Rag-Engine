@@ -31,10 +31,12 @@ describe('IndexingService (dense indexing append)', () => {
       model: 'BAAI/bge-small-en-v1.5',
       dimensions: 384,
       isEnabled: jest.fn().mockReturnValue(true),
-      embedDocuments: jest.fn().mockResolvedValue([
-        new Array(384).fill(0.05),
-        new Array(384).fill(0.05),
-      ]),
+      embedDocuments: jest
+        .fn()
+        .mockResolvedValue([
+          new Array(384).fill(0.05),
+          new Array(384).fill(0.05),
+        ]),
     } as unknown as jest.Mocked<EmbeddingService>;
 
     return {
