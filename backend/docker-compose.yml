@@ -18,6 +18,16 @@ services:
 
   # API Gateway: HTTP Entrypoint for Backend Microservices
   api-gateway:
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://localhost:3000/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     build:
       context: .
       dockerfile: Dockerfile.dev
@@ -181,6 +191,7 @@ services:
   # HuggingFace Text Embeddings Inference (BAAI/bge-small-en-v1.5, 384-dim)
   embeddings:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.6
+    platform: linux/amd64
     command: --model-id BAAI/bge-small-en-v1.5 --port 80
     ports:
       - '8080:80'

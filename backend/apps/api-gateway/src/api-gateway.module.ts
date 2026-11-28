@@ -4,6 +4,7 @@ import { QUEUES, SERVICES } from '@app/contracts';
 import { ApiGatewayController } from './api-gateway.controller';
 import { ApiGatewayService } from './api-gateway.service';
 import { AuthGatewayController } from './auth.controller';
+import { HealthController } from './health.controller';
 import { IndexingGatewayController } from './indexing.controller';
 import { SearchGatewayController } from './search.controller';
 
@@ -28,6 +29,7 @@ const rmqClient = (name: string, queue: string) => ({
   controllers: [
     ApiGatewayController,
     AuthGatewayController,
+    HealthController,
     IndexingGatewayController,
     SearchGatewayController,
   ],
