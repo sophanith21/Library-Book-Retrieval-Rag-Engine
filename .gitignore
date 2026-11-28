@@ -13,8 +13,10 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+# Python packaging dirs only — do not ignore frontend/src/lib source
+/lib/
 lib64/
+!frontend/src/lib/
 parts/
 sdist/
 var/
