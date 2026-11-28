@@ -58,7 +58,7 @@ export class OtelLogger extends ConsoleLogger {
         typeof message === 'string'
           ? message
           : message instanceof Error
-            ? message.stack ?? message.message
+            ? (message.stack ?? message.message)
             : JSON.stringify(message);
 
       otelLogger.emit({
