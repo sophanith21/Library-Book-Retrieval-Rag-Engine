@@ -22,7 +22,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 
 # Copy compiled application
-COPY --from=build /app/dist/apps/${APP} ./dist
+COPY --from=build /app/dist/app/${APP} ./dist
 
 # Copy generated Prisma Client
 COPY --from=build /app/libs/prisma/src/generated ./libs/prisma/src/generated
