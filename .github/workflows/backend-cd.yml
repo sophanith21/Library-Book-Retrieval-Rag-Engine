@@ -60,10 +60,10 @@ jobs:
             docker push ${{ secrets.DOCKER_USERNAME }}/library-engine:$SERVICE
           done
 
-      - name: Deploy to Render
-        run: |
-          curl --fail --show-error -X POST "${{ secrets.API_GATEWAY_RENDER_DEPLOY_HOOK }}"
-          curl --fail --show-error -X POST "${{ secrets.AUTH_SERVICE_RENDER_DEPLOY_HOOK }}"
-          curl --fail --show-error -X POST "${{ secrets.BOOK_SERVICE_RENDER_DEPLOY_HOOK }}"
-          curl --fail --show-error -X POST "${{ secrets.RETRIEVAL_SERVICE_RENDER_DEPLOY_HOOK }}"
-          curl --fail --show-error -X POST "${{ secrets.INDEXING_SERVICE_RENDER_DEPLOY_HOOK }}"
+      # - name: Deploy to Render
+      #   run: |
+      #     curl --fail --show-error -X POST "${{ secrets.API_GATEWAY_RENDER_DEPLOY_HOOK }}"
+      #     curl --fail --show-error -X POST "${{ secrets.AUTH_SERVICE_RENDER_DEPLOY_HOOK }}"
+      #     curl --fail --show-error -X POST "${{ secrets.BOOK_SERVICE_RENDER_DEPLOY_HOOK }}"
+      #     curl --fail --show-error -X POST "${{ secrets.RETRIEVAL_SERVICE_RENDER_DEPLOY_HOOK }}"
+      #     curl --fail --show-error -X POST "${{ secrets.INDEXING_SERVICE_RENDER_DEPLOY_HOOK }}"
