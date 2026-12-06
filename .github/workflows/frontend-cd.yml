@@ -44,3 +44,6 @@ jobs:
 
       - name: Push Docker image
         run: docker push ${{ secrets.DOCKER_USERNAME }}/frontend
+
+      - name: Deploy to Render
+        run: curl -X POST "${{ secrets.FRONTEND_RENDER_DEPLOY_HOOK }}"
