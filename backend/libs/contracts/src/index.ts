@@ -32,6 +32,7 @@ export const PATTERNS = {
     UPLOAD: 'book.upload',
     REINDEX: 'book.reindex',
     GET_FILE_URL: 'book.getFileUrl',
+    READ_CHAPTER: 'book.readChapter',
   },
   INDEXING: {
     PROCESS_BOOK: 'indexing.processBook',
@@ -238,6 +239,42 @@ export class BookFileUrlResponse {
   filename!: string;
 }
 
+export class ReadBookChapterMessage {
+  id!: string;
+  chapter?: number;
+}
+
+export class ReaderChapterSummary {
+  @ApiProperty()
+  chapterNo!: number;
+  @ApiProperty()
+  title!: string;
+}
+
+export class ReaderChapterContent {
+  @ApiProperty()
+  chapterNo!: number;
+  @ApiProperty()
+  title!: string;
+  @ApiProperty({ type: [String] })
+  paragraphs!: string[];
+}
+
+export class BookReadResponse {
+  @ApiProperty()
+  bookId!: string;
+  @ApiProperty()
+  title!: string;
+  @ApiProperty()
+  author!: string;
+  @ApiProperty()
+  totalChapters!: number;
+  @ApiProperty({ type: [ReaderChapterSummary] })
+  chapters!: ReaderChapterSummary[];
+  @ApiProperty({ type: ReaderChapterContent })
+  chapter!: ReaderChapterContent;
+}
+
 /** RPC payload for book.upload: the gateway forwards the multipart file. */
 export class UploadBookMessage {
   filename!: string;
@@ -423,6 +460,7 @@ export class DenseSearchResponse {
 export class HybridSearchQueryDto {
   query!: string;
   limit?: number;
+  offset?: number;
   rrfK?: number;
 }
 
@@ -446,8 +484,29 @@ export class SearchResultBookCard {
   highestRrfScore!: number;
 }
 
+export class HybridSearchResultItem {
+  bookId!: string;
+  title!: string;
+  author!: string | null;
+  coverUrl?: string | null;
+  score!: number;
+  sparseRank?: number;
+  denseRank?: number;
+  matchedTerms?: number;
+  chapterNo!: number;
+  chunkNo!: number;
+  snippet!: Snippet;
+}
+
 export class HybridSearchResponse {
   query!: string;
+  terms!: string[];
+  model!: string;
+  total!: number;
+  limit!: number;
+  offset!: number;
+  tookMs!: number;
+  results!: HybridSearchResultItem[];
   topFusedChunks!: RankedChunk[];
   books!: SearchResultBookCard[];
 }

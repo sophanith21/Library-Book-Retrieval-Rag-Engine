@@ -26,6 +26,7 @@ import {
   BookFileUrlResponse,
   BookItem,
   BookListResponse,
+  BookReadResponse,
   CategoryCount,
   CreateBookDto,
   DeleteBookResponse,
@@ -35,7 +36,7 @@ import {
   UpdateBookDto,
   UploadBookResponse,
 } from '@app/contracts';
-import { AdminOnly, Authenticated } from './auth.guard';
+import { AdminOnly } from './auth.guard';
 import { rpc } from './rpc-client';
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -101,12 +102,28 @@ export class BooksGatewayController {
     return this.send(PATTERNS.BOOK.FIND_BY_ID, id);
   }
 
-  /** Short-lived download link for the EPUB (signed-in users). */
+  /** Short-lived download link for the EPUB (public). */
   @Get(':id/file')
-  @Authenticated()
+  @ApiOperation({ summary: 'Get a download link for the EPUB' })
   @ApiOkResponse({ type: BookFileUrlResponse })
   fileUrl(@Param('id') id: string): Promise<BookFileUrlResponse> {
     return this.send(PATTERNS.BOOK.GET_FILE_URL, id);
+  }
+
+  /** Read a chapter of the EPUB directly in the browser (public). */
+  @Get(':id/read')
+  @ApiOperation({ summary: 'Read a book chapter directly in the browser' })
+  @ApiQuery({ name: 'chapter', required: false, type: Number })
+  @ApiOkResponse({ type: BookReadResponse })
+  readChapter(
+    @Param('id') id: string,
+    @Query('chapter') chapter?: string,
+  ): Promise<BookReadResponse> {
+    return this.send(
+      PATTERNS.BOOK.READ_CHAPTER,
+      { id, chapter: optionalNumber(chapter) },
+      30_000,
+    );
   }
 
   /** Register or update metadata only (no file). */

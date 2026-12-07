@@ -39,11 +39,18 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
   return (
     <div className="page page-auth">
       <form className="auth-card" onSubmit={submit} noValidate>
+        <img
+          src="/libre-logo.png"
+          alt="Libre"
+          className="auth-logo"
+          width={88}
+          height={88}
+        />
         <h1>{isLogin ? "Welcome back" : "Create your library card"}</h1>
         <p className="muted">
           {isLogin
-            ? "Sign in to download books."
-            : "A free account lets you download the EPUB of any book."}
+            ? "Sign in to your Libre account."
+            : "Create a free Libre account."}
         </p>
         <label className="field">
           <span>Email</span>

@@ -4,6 +4,7 @@ import {
   BookFileUrlResponse,
   BookItem,
   BookListResponse,
+  BookReadResponse,
   CategoryCount,
   CreateBookDto,
   DeleteBookResponse,
@@ -20,7 +21,9 @@ import { firstValueFrom } from 'rxjs';
 import {
   EpubParseError,
   parseEpub,
+  parseEpubForReading,
   ParsedEpub,
+  ReadableChapter,
   stableBookId,
 } from './epub/epub-parser';
 import { ObjectStorageService } from './storage/object-storage.service';
@@ -30,6 +33,7 @@ const MAX_LIMIT = 100;
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_TEXT_FIELD = 500;
 const MAX_DESCRIPTION = 5000;
+const READER_CACHE_MAX_BOOKS = 12;
 
 interface BookRow {
   id: string;
@@ -82,6 +86,10 @@ const nullableText = (value: unknown, max = MAX_TEXT_FIELD) =>
 @Injectable()
 export class BookService {
   private readonly logger = new Logger(BookService.name);
+  private readonly readerCache = new Map<
+    string,
+    { key: string; chapters: ReadableChapter[] }
+  >();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -147,6 +155,33 @@ export class BookService {
     return { url, expiresIn, filename };
   }
 
+  /** Return the chapter list and the requested chapter's text for in-browser reading. */
+  async readChapter(id: string, chapterNo = 1): Promise<BookReadResponse> {
+    const row = await this.getRow(id);
+    const key = this.storage.keyFor(row.fileKey);
+    if (!key) throw bookError(404, 'No EPUB file is stored for this book');
+
+    const chapters = await this.loadReadableChapters(row.id, key);
+    if (chapters.length === 0) {
+      throw bookError(422, 'No readable chapters found in this EPUB');
+    }
+    const clamped = clampInt(chapterNo, 1, 1, chapters.length);
+    const current = chapters[clamped - 1];
+
+    return {
+      bookId: row.id,
+      title: row.title,
+      author: row.author,
+      totalChapters: chapters.length,
+      chapters: chapters.map((c) => ({ chapterNo: c.chapterNo, title: c.title })),
+      chapter: {
+        chapterNo: current.chapterNo,
+        title: current.title,
+        paragraphs: current.paragraphs,
+      },
+    };
+  }
+
   // -------------------------------------------------------------------------
   // Commands
   // -------------------------------------------------------------------------
@@ -206,6 +241,7 @@ export class BookService {
   async delete(id: string): Promise<DeleteBookResponse> {
     const row = await this.getRow(id);
     await this.prisma.book.delete({ where: { id } });
+    this.readerCache.delete(id);
 
     for (const ref of [row.fileKey, row.coverUrl]) {
       const key = this.storage.keyFor(ref);
@@ -234,6 +270,7 @@ export class BookService {
 
     const parsed = this.parse(bytes);
     const id = stableBookId(filename);
+    this.readerCache.delete(id);
     const fileKey = `epubs/${id}.epub`;
     await this.storage.put(fileKey, bytes, 'application/epub+zip');
 
@@ -296,6 +333,44 @@ export class BookService {
   // -------------------------------------------------------------------------
   // Helpers
   // -------------------------------------------------------------------------
+
+  private async loadReadableChapters(
+    bookId: string,
+    key: string,
+  ): Promise<ReadableChapter[]> {
+    const cached = this.readerCache.get(bookId);
+    if (cached && cached.key === key) {
+      // Refresh LRU position
+      this.readerCache.delete(bookId);
+      this.readerCache.set(bookId, cached);
+      return cached.chapters;
+    }
+
+    let bytes: Uint8Array;
+    try {
+      bytes = await this.storage.get(key);
+    } catch (err) {
+      this.logger.error(
+        `Reading ${key} failed: ${err instanceof Error ? err.message : err}`,
+      );
+      throw bookError(502, 'Could not read the stored EPUB file');
+    }
+
+    let chapters: ReadableChapter[];
+    try {
+      chapters = parseEpubForReading(bytes);
+    } catch (err) {
+      if (err instanceof EpubParseError) throw bookError(422, err.message);
+      throw err;
+    }
+
+    if (this.readerCache.size >= READER_CACHE_MAX_BOOKS) {
+      const oldestKey = this.readerCache.keys().next().value;
+      if (oldestKey !== undefined) this.readerCache.delete(oldestKey);
+    }
+    this.readerCache.set(bookId, { key, chapters });
+    return chapters;
+  }
 
   private parse(bytes: Uint8Array): ParsedEpub {
     let parsed: ParsedEpub;

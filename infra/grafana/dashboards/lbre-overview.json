@@ -217,7 +217,8 @@
       "targets": [
         {
           "refId": "A",
-          "queryType": "traceqlSearch",
+          "queryType": "traceql",
+          "query": "{}",
           "limit": 20,
           "tableType": "traces"
         }

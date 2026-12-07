@@ -351,3 +351,89 @@ export function parseEpub(data: Uint8Array): ParsedEpub {
     chapters,
   };
 }
+
+export interface ReadableChapter {
+  chapterNo: number;
+  title: string;
+  paragraphs: string[];
+}
+
+function extractChapterTitle(xhtml: string, chapterNo: number): string {
+  const heading =
+    /<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i.exec(xhtml)?.[1] ??
+    /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(xhtml)?.[1];
+  if (heading) {
+    const cleaned = collapse(
+      decodeEntities(heading.replace(/<[^>]+>/g, ' ')),
+    ).slice(0, 120);
+    if (cleaned) return cleaned;
+  }
+  return `Chapter ${chapterNo}`;
+}
+
+/**
+ * Parse an EPUB into readable chapters (title + paragraphs) using the exact
+ * same spine order and MIN_CHAPTER_CHARS threshold as parseEpub(), so chapter
+ * numbers align with search hits.
+ */
+export function parseEpubForReading(data: Uint8Array): ReadableChapter[] {
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(data);
+  } catch {
+    throw new EpubParseError('File is not a valid EPUB (zip) archive');
+  }
+  const read = (path: string) => {
+    const bytes = files[path];
+    return bytes ? strFromU8(bytes) : undefined;
+  };
+
+  const container = read('META-INF/container.xml');
+  if (!container) throw new EpubParseError('Missing META-INF/container.xml');
+  const rootfile = /<rootfile\b[^>]*>/i.exec(container);
+  const opfPath = rootfile ? attributes(rootfile[0])['full-path'] : undefined;
+  const opf = opfPath ? read(opfPath) : undefined;
+  if (!opfPath || !opf)
+    throw new EpubParseError('Missing OPF package document');
+  const opfDir = posix.dirname(opfPath) === '.' ? '' : posix.dirname(opfPath);
+
+  const manifest: ManifestItem[] = [...opf.matchAll(/<item\b[^>]*>/gi)].map(
+    (m) => {
+      const a = attributes(m[0]);
+      return {
+        id: a.id ?? '',
+        href: a.href ?? '',
+        mediaType: (a['media-type'] ?? '').toLowerCase(),
+        properties: a.properties ?? '',
+      };
+    },
+  );
+  const byId = new Map(manifest.map((item) => [item.id, item]));
+
+  const chapters: ReadableChapter[] = [];
+  const seen = new Set<string>();
+  for (const m of opf.matchAll(/<itemref\b[^>]*>/gi)) {
+    const idref = attributes(m[0]).idref;
+    if (!idref || seen.has(idref)) continue;
+    seen.add(idref);
+    const item = byId.get(idref);
+    if (!item || !/x?html/.test(item.mediaType)) continue;
+    const xhtml = read(resolveHref(opfDir, item.href));
+    if (!xhtml) continue;
+    const text = xhtmlToText(xhtml);
+    if (text.length < MIN_CHAPTER_CHARS) continue;
+    const paragraphs = text
+      .split('\n\n')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (paragraphs.length > 0) {
+      const chapterNo = chapters.length + 1;
+      chapters.push({
+        chapterNo,
+        title: extractChapterTitle(xhtml, chapterNo),
+        paragraphs,
+      });
+    }
+  }
+  return chapters;
+}

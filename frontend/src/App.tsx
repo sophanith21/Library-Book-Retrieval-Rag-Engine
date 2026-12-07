@@ -12,6 +12,7 @@ import { Dashboard } from "./pages/admin/Dashboard";
 import { Upload } from "./pages/admin/Upload";
 import { Login, Register } from "./pages/AuthPages";
 import { BookDetail } from "./pages/BookDetail";
+import { BookReader } from "./pages/BookReader";
 import { Home } from "./pages/Home";
 import { Search } from "./pages/Search";
 
@@ -49,6 +50,7 @@ const router = createBrowserRouter([
       { path: "/", element: <Home /> },
       { path: "/search", element: <Search /> },
       { path: "/books/:id", element: <BookDetail /> },
+      { path: "/books/:id/read", element: <BookReader /> },
       { path: "/login", element: <Login /> },
       { path: "/register", element: <Register /> },
       {
