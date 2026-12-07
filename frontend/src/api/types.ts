@@ -47,6 +47,26 @@ export interface BookFileUrl {
   filename: string;
 }
 
+export interface ReaderChapterSummary {
+  chapterNo: number;
+  title: string;
+}
+
+export interface ReaderChapterContent {
+  chapterNo: number;
+  title: string;
+  paragraphs: string[];
+}
+
+export interface BookReadResponse {
+  bookId: string;
+  title: string;
+  author: string;
+  totalChapters: number;
+  chapters: ReaderChapterSummary[];
+  chapter: ReaderChapterContent;
+}
+
 export interface BookPatch {
   title?: string;
   author?: string;
@@ -76,7 +96,10 @@ export interface SearchHit {
   bookId: string;
   title: string;
   author: string | null;
+  coverUrl?: string | null;
   score: number;
+  sparseRank?: number;
+  denseRank?: number;
   matchedTerms?: number;
   chapterNo: number;
   chunkNo: number;
@@ -85,9 +108,9 @@ export interface SearchHit {
 
 export interface SearchResponse {
   query: string;
-  /** Stemmed terms actually searched (keyword mode only) */
+  /** Stemmed terms actually searched */
   terms?: string[];
-  /** Embedding model (semantic mode only) */
+  /** Embedding model used for semantic ranking */
   model?: string;
   total: number;
   limit: number;
@@ -95,8 +118,6 @@ export interface SearchResponse {
   tookMs: number;
   results: SearchHit[];
 }
-
-export type SearchMode = "keyword" | "semantic";
 
 export type IndexState =
   "pending" | "indexing" | "done" | "failed" | "not_found";

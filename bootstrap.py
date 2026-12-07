@@ -31,6 +31,7 @@ import argparse
 import datetime
 import hashlib
 import hmac
+import html
 import json
 import os
 import re
@@ -53,7 +54,7 @@ DEFAULT_S3_BUCKET = os.getenv("S3_BUCKET", "books")
 DEFAULT_S3_REGION = os.getenv("S3_REGION", "us-east-1")
 DEFAULT_API_URL = os.getenv("API_URL", "http://localhost:3000")
 DEFAULT_DATABASE_URL = os.getenv(
-    "DATABASE_URL", "postgres://postgres:postgres@localhost:5432/app"
+    "DATABASE_URL", "postgres://postgres:postgres@localhost:5433/app"
 )
 
 
@@ -66,6 +67,9 @@ SAMPLE_BOOKS: list[dict[str, Any]] = [
         "bookId": "sample-quantum-mechanics",
         "title": "Introduction to Quantum Mechanics",
         "author": "David J. Griffiths",
+        "categories": ["Physics", "Quantum mechanics"],
+        "publishedDate": "1995",
+        "description": "An introductory textbook covering wave functions, the uncertainty principle, and quantum superposition.",
         "coverUrl": None,
         "fileKey": None,
         "chapters": [
@@ -102,6 +106,9 @@ SAMPLE_BOOKS: list[dict[str, Any]] = [
         "bookId": "sample-quantum-computation",
         "title": "Principles of Quantum Computation and Information",
         "author": "Giuliano Benenti",
+        "categories": ["Computer science", "Quantum mechanics"],
+        "publishedDate": "2004",
+        "description": "Covers quantum logic gates, Shor's factoring algorithm, and Grover's search algorithm.",
         "coverUrl": None,
         "fileKey": None,
         "chapters": [
@@ -136,6 +143,9 @@ SAMPLE_BOOKS: list[dict[str, Any]] = [
         "bookId": "sample-electrodynamics",
         "title": "Classical Electrodynamics",
         "author": "John David Jackson",
+        "categories": ["Physics", "Electromagnetism"],
+        "publishedDate": "1962",
+        "description": "Classical treatment of Maxwell's equations, electromagnetic waves, and Faraday's law.",
         "coverUrl": None,
         "fileKey": None,
         "chapters": [
@@ -160,6 +170,9 @@ SAMPLE_BOOKS: list[dict[str, Any]] = [
         "bookId": "sample-information-retrieval",
         "title": "Introduction to Information Retrieval",
         "author": "Christopher D. Manning",
+        "categories": ["Computer science", "Information retrieval"],
+        "publishedDate": "2008",
+        "description": "Foundations of inverted indexes, Okapi BM25, dense vector retrieval, and reciprocal rank fusion.",
         "coverUrl": None,
         "fileKey": None,
         "chapters": [
@@ -196,6 +209,9 @@ SAMPLE_BOOKS: list[dict[str, Any]] = [
         "bookId": "sample-moby-dick",
         "title": "Moby-Dick; or, The Whale",
         "author": "Herman Melville",
+        "categories": ["Fiction", "Sea stories"],
+        "publishedDate": "1851",
+        "description": "Ishmael recounts Captain Ahab's obsessive pursuit of the great white whale aboard the Pequod.",
         "coverUrl": None,
         "fileKey": None,
         "chapters": [
@@ -368,9 +384,34 @@ class SeaweedS3Client:
 # =============================================================================
 
 
+BLOCK_TAGS_RE = re.compile(
+    r"</?(?:h[1-6]|p|li|blockquote|td|th|pre|figcaption|div|section|article|header|footer|tr|dt|dd|hr|aside|br)\b[^>]*>",
+    re.IGNORECASE,
+)
+
+
 def clean_html(raw_html: str) -> str:
     text = re.sub(r"<[^>]+>", " ", raw_html)
     return " ".join(text.split())
+
+
+def clean_metadata_text(raw: str) -> str:
+    """Strip inline/block HTML (including entity-escaped HTML) without mangling punctuation."""
+    def _strip(s: str) -> str:
+        s = BLOCK_TAGS_RE.sub(" ", s)
+        return re.sub(r"<[^>]+>", "", s)
+
+    return " ".join(_strip(html.unescape(_strip(raw))).split())
+
+
+def extract_published_date(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    cleaned = clean_metadata_text(raw)
+    if not cleaned:
+        return None
+    m = re.match(r"^\d{4}(?:-\d{2}(?:-\d{2})?)?", cleaned)
+    return m.group(0) if m else cleaned[:100]
 
 
 def chunk_text(text: str, chunk_size: int = 150, overlap: int = 30) -> list[str]:
@@ -398,7 +439,10 @@ def make_stable_book_id(epub_path: Path) -> str:
 
 
 def parse_epub_file(
-    epub_path: Path, chunk_size: int = 150, overlap: int = 30
+    epub_path: Path,
+    chunk_size: int = 150,
+    overlap: int = 30,
+    include_chapters: bool = True,
 ) -> tuple[dict[str, Any], bytes | None]:
     with zipfile.ZipFile(epub_path, "r") as z:
         container_xml = z.read("META-INF/container.xml")
@@ -421,18 +465,43 @@ def parse_epub_file(
 
         title_el = opf_root.find(".//dc:title", ns)
         title = (
-            title_el.text.strip()
-            if title_el is not None and title_el.text
-            else epub_path.stem.replace("_", " ").title()
-        )
+            clean_metadata_text("".join(title_el.itertext()))
+            if title_el is not None
+            else ""
+        ) or epub_path.stem.replace("_", " ").title()
+
         creator_el = opf_root.find(".//dc:creator", ns)
         author = (
-            creator_el.text.strip()
-            if creator_el is not None and creator_el.text
-            else "Unknown Author"
+            clean_metadata_text("".join(creator_el.itertext()))
+            if creator_el is not None
+            else ""
+        ) or "Unknown"
+
+        categories: list[str] = []
+        seen_cats: set[str] = set()
+        for subj_el in opf_root.findall(".//dc:subject", ns):
+            cat = clean_metadata_text("".join(subj_el.itertext()))[:100]
+            if cat and cat not in seen_cats:
+                seen_cats.add(cat)
+                categories.append(cat)
+                if len(categories) >= 30:
+                    break
+
+        date_el = opf_root.find(".//dc:date", ns)
+        published_date = extract_published_date(
+            "".join(date_el.itertext()) if date_el is not None else None
         )
 
+        desc_el = opf_root.find(".//dc:description", ns)
+        description = (
+            clean_metadata_text("".join(desc_el.itertext()))[:5000]
+            if desc_el is not None
+            else ""
+        ) or None
+
+        names = set(z.namelist())
         cover_bytes = None
+        has_cover = False
         for item in opf_root.findall(".//opf:item", ns):
             props = item.get("properties", "")
             media_type = item.get("media-type", "")
@@ -444,38 +513,44 @@ def parse_epub_file(
                 or ("image" in media_type and "cover" in href)
             ):
                 candidate = f"{opf_dir}/{href}" if opf_dir else href
-                if candidate in z.namelist():
-                    cover_bytes = z.read(candidate)
+                if candidate in names:
+                    has_cover = True
+                    if include_chapters:
+                        cover_bytes = z.read(candidate)
                     break
 
-        manifest = {
-            item.get("id"): item.get("href")
-            for item in opf_root.findall(".//opf:item", ns)
-        }
-        spine_hrefs = [
-            manifest[ref.get("idref")]
-            for ref in opf_root.findall(".//opf:itemref", ns)
-            if ref.get("idref") in manifest
-        ]
-
         chapters: list[dict[str, Any]] = []
-        chapter_no = 1
-        for href in spine_hrefs:
-            full_href = f"{opf_dir}/{href}" if opf_dir else href
-            if full_href in z.namelist() and full_href.endswith((".xhtml", ".html")):
-                plain = clean_html(z.read(full_href).decode("utf-8", errors="ignore"))
-                if len(plain) > 100:
-                    chunks = chunk_text(plain, chunk_size=chunk_size, overlap=overlap)
-                    if chunks:
-                        chapters.append({"chapterNo": chapter_no, "chunks": chunks})
-                        chapter_no += 1
+        if include_chapters:
+            manifest = {
+                item.get("id"): item.get("href")
+                for item in opf_root.findall(".//opf:item", ns)
+            }
+            spine_hrefs = [
+                manifest[ref.get("idref")]
+                for ref in opf_root.findall(".//opf:itemref", ns)
+                if ref.get("idref") in manifest
+            ]
+
+            chapter_no = 1
+            for href in spine_hrefs:
+                full_href = f"{opf_dir}/{href}" if opf_dir else href
+                if full_href in names and full_href.endswith((".xhtml", ".html")):
+                    plain = clean_html(z.read(full_href).decode("utf-8", errors="ignore"))
+                    if len(plain) > 100:
+                        chunks = chunk_text(plain, chunk_size=chunk_size, overlap=overlap)
+                        if chunks:
+                            chapters.append({"chapterNo": chapter_no, "chunks": chunks})
+                            chapter_no += 1
 
         book_id = make_stable_book_id(epub_path)
         record = {
             "bookId": book_id,
             "title": title,
             "author": author,
-            "coverUrl": None,
+            "categories": categories,
+            "publishedDate": published_date,
+            "description": description,
+            "coverUrl": f"covers/{book_id}.jpg" if has_cover else None,
             "fileKey": f"epubs/{epub_path.name}",
             "chapters": chapters,
         }
@@ -509,10 +584,20 @@ def normalize_book_record(raw: dict[str, Any], idx: int) -> dict[str, Any]:
         if clean_chunks:
             chapters_out.append({"chapterNo": ch_no, "chunks": clean_chunks})
 
+    raw_cats = raw.get("categories") or []
+    categories = [
+        str(c).strip()[:100]
+        for c in (raw_cats if isinstance(raw_cats, list) else [])
+        if isinstance(c, str) and c.strip()
+    ]
+
     return {
         "bookId": str(book_id),
         "title": str(title),
         "author": str(author),
+        "categories": list(dict.fromkeys(categories))[:30],
+        "publishedDate": raw.get("publishedDate") or raw.get("published_date"),
+        "description": raw.get("description"),
         "coverUrl": raw.get("coverUrl") or raw.get("cover_url"),
         "fileKey": raw.get("fileKey") or raw.get("file_key"),
         "chapters": chapters_out,
@@ -536,6 +621,9 @@ def upsert_books_postgres(books: list[dict[str, Any]], database_url: str) -> Non
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,
             author TEXT NOT NULL DEFAULT 'Unknown',
+            categories TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+            "publishedDate" TEXT,
+            description TEXT,
             "coverUrl" TEXT,
             "fileKey" TEXT,
             "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -548,13 +636,21 @@ def upsert_books_postgres(books: list[dict[str, Any]], database_url: str) -> Non
             return "NULL"
         return "'" + val.replace("'", "''") + "'"
 
+    def sql_text_array(vals: list[str] | None) -> str:
+        if not vals:
+            return "ARRAY[]::TEXT[]"
+        return "ARRAY[" + ", ".join(sql_str(v) for v in vals) + "]::TEXT[]"
+
     for b in books:
         sql_lines.append(
-            f"""INSERT INTO book.books (id, title, author, "coverUrl", "fileKey", "createdAt", "updatedAt")
-VALUES ({sql_str(b['bookId'])}, {sql_str(b['title'])}, {sql_str(b['author'])}, {sql_str(b.get('coverUrl'))}, {sql_str(b.get('fileKey'))}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            f"""INSERT INTO book.books (id, title, author, categories, "publishedDate", description, "coverUrl", "fileKey", "createdAt", "updatedAt")
+VALUES ({sql_str(b['bookId'])}, {sql_str(b['title'])}, {sql_str(b['author'])}, {sql_text_array(b.get('categories'))}, {sql_str(b.get('publishedDate'))}, {sql_str(b.get('description'))}, {sql_str(b.get('coverUrl'))}, {sql_str(b.get('fileKey'))}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 ON CONFLICT (id) DO UPDATE SET
   title = EXCLUDED.title,
   author = EXCLUDED.author,
+  categories = CASE WHEN cardinality(EXCLUDED.categories) > 0 THEN EXCLUDED.categories ELSE book.books.categories END,
+  "publishedDate" = COALESCE(EXCLUDED."publishedDate", book.books."publishedDate"),
+  description = COALESCE(EXCLUDED.description, book.books.description),
   "coverUrl" = COALESCE(EXCLUDED."coverUrl", book.books."coverUrl"),
   "fileKey" = COALESCE(EXCLUDED."fileKey", book.books."fileKey"),
   "updatedAt" = CURRENT_TIMESTAMP;"""
@@ -562,7 +658,7 @@ ON CONFLICT (id) DO UPDATE SET
     sql_lines.append("COMMIT;")
     sql_payload = "\n".join(sql_lines)
 
-    # Prefer psycopg2 if installed, otherwise fall back to psql CLI
+    # 1. Prefer psycopg2 if installed
     try:
         import psycopg2  # type: ignore
 
@@ -579,8 +675,8 @@ ON CONFLICT (id) DO UPDATE SET
         pass
     except Exception as exc:
         print(f"[!] Postgres upsert via psycopg2 failed: {exc}")
-        return
 
+    # 2. Fall back to host psql CLI
     if shutil.which("psql"):
         res = subprocess.run(
             ["psql", database_url, "-v", "ON_ERROR_STOP=1", "-q"],
@@ -590,13 +686,45 @@ ON CONFLICT (id) DO UPDATE SET
         )
         if res.returncode == 0:
             print(f"[+] Upserted {len(books)} books into Postgres book.books (via psql)")
-        else:
-            print(f"[!] Postgres upsert via psql failed: {res.stderr.strip()}")
-    else:
-        print(
-            "[i] Skipping direct book.books DB upsert (neither psycopg2 nor psql found on host). "
-            "Indexing will still populate knowledge.indexed_books & knowledge.chunks."
+            return
+        print(f"[!] Postgres upsert via host psql failed: {res.stderr.strip()}")
+
+    # 3. Fall back to docker compose exec postgres psql
+    compose_file = Path(__file__).resolve().parent / "backend" / "docker-compose.yml"
+    if shutil.which("docker") and compose_file.exists():
+        res = subprocess.run(
+            [
+                "docker",
+                "compose",
+                "-f",
+                str(compose_file),
+                "exec",
+                "-T",
+                "postgres",
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "app",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-q",
+            ],
+            input=sql_payload,
+            text=True,
+            capture_output=True,
         )
+        if res.returncode == 0:
+            print(
+                f"[+] Upserted {len(books)} books into Postgres book.books (via docker compose exec postgres)"
+            )
+            return
+        print(f"[!] Postgres upsert via docker compose failed: {res.stderr.strip()}")
+
+    print(
+        "[i] Skipping direct book.books DB upsert (psycopg2, psql, and docker compose unavailable). "
+        "Indexing will still populate knowledge.indexed_books & knowledge.chunks."
+    )
 
 
 # =============================================================================
@@ -757,6 +885,11 @@ def main() -> None:
         action="store_true",
         help="Skip calling API Gateway /indexing endpoints",
     )
+    parser.add_argument(
+        "--metadata-only",
+        action="store_true",
+        help="Fast backfill for Postgres book.books only: extracts OPF metadata (title, author, categories, publishedDate, description, coverUrl, fileKey) and skips chapter parsing, S3 uploads, writing parsed_books.json, and indexing",
+    )
     parser.add_argument("--s3-endpoint", default=DEFAULT_S3_ENDPOINT)
     parser.add_argument("--s3-access-key", default=DEFAULT_S3_ACCESS_KEY)
     parser.add_argument("--s3-secret-key", default=DEFAULT_S3_SECRET_KEY)
@@ -784,14 +917,17 @@ def main() -> None:
         if not epub_dir.exists():
             print(f"[!] Directory '{epub_dir}' not found. Run downloader.py first or use --sample.")
             sys.exit(1)
-        epub_files = sorted(epub_dir.glob("*.epub"))
+        epub_files = sorted(epub_dir.rglob("*.epub"))
         if args.limit > 0:
             epub_files = epub_files[: args.limit]
-        print(f"[*] Parsing {len(epub_files)} EPUB files from {epub_dir}...")
+        mode_label = "metadata" if args.metadata_only else "full text"
+        print(f"[*] Parsing {len(epub_files)} EPUB files ({mode_label}) from {epub_dir}...")
         for path in epub_files:
             try:
-                rec, cover = parse_epub_file(path)
-                if not rec["chapters"]:
+                rec, cover = parse_epub_file(
+                    path, include_chapters=not args.metadata_only
+                )
+                if not args.metadata_only and not rec["chapters"]:
                     print(f"    [!] Skipping {path.name} (no text chapters extracted)")
                     continue
                 books.append(rec)
@@ -802,6 +938,10 @@ def main() -> None:
     if not books:
         print("[!] No books to bootstrap.")
         sys.exit(1)
+
+    if args.metadata_only:
+        args.skip_s3 = True
+        args.skip_indexing = True
 
     # -------------------------------------------------------------------------
     # Step 2: Idempotent SeaweedFS S3 Bootstrap (EPUBs, Covers, Parsed JSON)
@@ -868,16 +1008,17 @@ def main() -> None:
     # -------------------------------------------------------------------------
     # Step 3: Write Local Normalized Parsed JSON File
     # -------------------------------------------------------------------------
-    out_path = Path(args.out_json)
-    out_path.write_text(
-        json.dumps(books, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    total_chunks = sum(
-        len(ch["chunks"]) for b in books for ch in b["chapters"]
-    )
-    print(
-        f"[+] Wrote parsed JSON to {out_path} ({len(books)} books, {total_chunks} chunks)"
-    )
+    if not args.metadata_only:
+        out_path = Path(args.out_json)
+        out_path.write_text(
+            json.dumps(books, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        total_chunks = sum(
+            len(ch["chunks"]) for b in books for ch in b["chapters"]
+        )
+        print(
+            f"[+] Wrote parsed JSON to {out_path} ({len(books)} books, {total_chunks} chunks)"
+        )
 
     # -------------------------------------------------------------------------
     # Step 4: Idempotent Postgres book.books Upsert

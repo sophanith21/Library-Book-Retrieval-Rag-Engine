@@ -11,11 +11,11 @@ import type {
   BookIndexStatus,
   BookListResponse,
   BookPatch,
+  BookReadResponse,
   BookSort,
   CategoryCount,
   EmbedResponse,
   IndexStats,
-  SearchMode,
   SearchResponse,
   UploadBookResponse,
 } from "./types";
@@ -66,20 +66,29 @@ export function useDownloadLink() {
   });
 }
 
+export function useBookReader(id: string | undefined, chapter: number) {
+  return useQuery({
+    queryKey: ["bookRead", id, chapter],
+    queryFn: ({ signal }) =>
+      api<BookReadResponse>(`/books/${encodeURIComponent(id!)}/read`, {
+        query: { chapter },
+        signal,
+      }),
+    enabled: Boolean(id),
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
 
-export function useSearch(
-  q: string,
-  mode: SearchMode,
-  offset: number,
-  limit = 10,
-) {
+export function useSearch(q: string, offset: number, limit = 10) {
   return useQuery({
-    queryKey: ["search", mode, q, offset, limit],
+    queryKey: ["search", "hybrid", q, offset, limit],
     queryFn: ({ signal }) =>
-      api<SearchResponse>(mode === "semantic" ? "/search/dense" : "/search", {
+      api<SearchResponse>("/search/hybrid", {
         query: { q, limit, offset },
         signal,
       }),

@@ -3,6 +3,8 @@ import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
   DenseSearchQueryDto,
   DenseSearchResponse,
+  HybridSearchQueryDto,
+  HybridSearchResponse,
   PATTERNS,
   SearchQueryDto,
   SearchResponse,
@@ -23,5 +25,12 @@ export class RetrievalController {
     @Payload() dto: DenseSearchQueryDto,
   ): Promise<DenseSearchResponse> {
     return this.retrievalService.denseSearch(dto);
+  }
+
+  @MessagePattern(PATTERNS.RETRIEVAL.HYBRID_SEARCH)
+  hybridSearch(
+    @Payload() dto: HybridSearchQueryDto,
+  ): Promise<HybridSearchResponse> {
+    return this.retrievalService.hybridSearch(dto);
   }
 }
