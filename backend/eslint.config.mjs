@@ -32,4 +32,11 @@ export default tseslint.config(
       "prettier/prettier": ["error", { endOfLine: "auto" }],
     },
   },
+  {
+    files: ['**/*.spec.ts'],
+    rules: {
+      // Jest assertions pass method refs into expect(); safe in test code.
+      '@typescript-eslint/unbound-method': 'off',
+    },
+  },
 );

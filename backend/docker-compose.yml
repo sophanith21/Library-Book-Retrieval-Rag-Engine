@@ -18,6 +18,16 @@ services:
 
   # API Gateway: HTTP Entrypoint for Backend Microservices
   api-gateway:
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://localhost:3000/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     build:
       context: .
       dockerfile: Dockerfile.dev
@@ -27,6 +37,8 @@ services:
     environment:
       - PORT=3000
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - OTEL_SERVICE_NAME=api-gateway
     volumes:
       - .:/app
       - backend_node_modules:/app/node_modules
@@ -45,6 +57,10 @@ services:
       - DATABASE_URL=postgres://postgres:postgres@postgres:5432/app
       - JWT_SECRET=dev-only-change-me
       - JWT_EXPIRES_IN=7d
+      # Comma-separated emails that become admins when they register
+      - ADMIN_EMAILS=${ADMIN_EMAILS:-admin@libre.local}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - OTEL_SERVICE_NAME=auth
     volumes:
       - .:/app
       - backend_node_modules:/app/node_modules
@@ -68,6 +84,8 @@ services:
       - S3_ACCESS_KEY=devaccess
       - S3_SECRET_KEY=devsecret
       - S3_BUCKET=books
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - OTEL_SERVICE_NAME=book
     volumes:
       - .:/app
       - backend_node_modules:/app/node_modules
@@ -90,6 +108,8 @@ services:
       - EMBEDDING_API_URL=http://embeddings:80
       - EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
       - EMBEDDING_DIMENSIONS=384
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - OTEL_SERVICE_NAME=indexing
     volumes:
       - .:/app
       - backend_node_modules:/app/node_modules
@@ -112,6 +132,8 @@ services:
       - EMBEDDING_API_URL=http://embeddings:80
       - EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
       - EMBEDDING_DIMENSIONS=384
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - OTEL_SERVICE_NAME=retrieval
     volumes:
       - .:/app
       - backend_node_modules:/app/node_modules
@@ -132,6 +154,8 @@ services:
       - OLLAMA_HOST=http://host.docker.internal:11434
       - OLLAMA_MODEL=llama3.2:latest
       - OLLAMA_TIMEOUT_MS=120000
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - OTEL_SERVICE_NAME=llm
     volumes:
       - .:/app
       - backend_node_modules:/app/node_modules
@@ -159,7 +183,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: app
     ports:
-      - '5432:5432'
+      - '5433:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
@@ -183,6 +207,7 @@ services:
   # HuggingFace Text Embeddings Inference (BAAI/bge-small-en-v1.5, 384-dim)
   embeddings:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.6
+    platform: linux/amd64
     command: --model-id BAAI/bge-small-en-v1.5 --port 80
     ports:
       - '8080:80'
@@ -198,6 +223,11 @@ services:
       - '4318:4318' # OTLP HTTP
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SERVER_ROOT_URL=http://libre.localhost/monitoring/
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/otel-lgtm/grafana/conf/provisioning/dashboards/lbre/lbre-overview.json
+    volumes:
+      - ../infra/grafana/provisioning/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/lbre.yaml:ro
+      - ../infra/grafana/dashboards/lbre-overview.json:/otel-lgtm/grafana/conf/provisioning/dashboards/lbre/lbre-overview.json:ro
 
 volumes:
   pgdata:

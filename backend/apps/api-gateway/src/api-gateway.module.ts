@@ -3,7 +3,10 @@ import { ClientsModule, Transport } from '@nestjs/microservices';
 import { QUEUES, SERVICES } from '@app/contracts';
 import { ApiGatewayController } from './api-gateway.controller';
 import { ApiGatewayService } from './api-gateway.service';
+import { AuthGuard } from './auth.guard';
 import { AuthGatewayController } from './auth.controller';
+import { BooksGatewayController } from './books.controller';
+import { HealthController } from './health.controller';
 import { IndexingGatewayController } from './indexing.controller';
 import { SearchGatewayController } from './search.controller';
 
@@ -21,6 +24,7 @@ const rmqClient = (name: string, queue: string) => ({
   imports: [
     ClientsModule.register([
       rmqClient(SERVICES.AUTH, QUEUES.AUTH),
+      rmqClient(SERVICES.BOOK, QUEUES.BOOK),
       rmqClient(SERVICES.INDEXING, QUEUES.INDEXING),
       rmqClient(SERVICES.RETRIEVAL, QUEUES.RETRIEVAL),
     ]),
@@ -28,9 +32,11 @@ const rmqClient = (name: string, queue: string) => ({
   controllers: [
     ApiGatewayController,
     AuthGatewayController,
+    BooksGatewayController,
+    HealthController,
     IndexingGatewayController,
     SearchGatewayController,
   ],
-  providers: [ApiGatewayService],
+  providers: [ApiGatewayService, AuthGuard],
 })
 export class ApiGatewayModule {}

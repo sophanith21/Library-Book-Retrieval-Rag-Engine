@@ -45,6 +45,12 @@ export class InvertedIndexRepository {
       const chunkIds = await this.insertChunks(client, bookId, chunks);
       const termIds = await this.upsertTerms(client, chunks);
       await this.insertPostings(client, bookId, chunks, chunkIds, termIds);
+      await this.scoreBookPostingsIncremental(client, bookId);
+
+      // Track how many books were added/updated since the last full finalize
+      await client.query(
+        'UPDATE knowledge.index_stats SET dirty_books = dirty_books + 1',
+      );
 
       const tokenTotal = chunks.reduce((sum, c) => sum + c.tokenCount, 0);
       await client.query(
@@ -185,6 +191,52 @@ export class InvertedIndexRepository {
     await flush();
   }
 
+  /**
+   * Assign approximate BM25 weights for ONLY this book's postings using the
+   * cached corpus stats (avgdl, N, terms.idf), so a newly uploaded book is
+   * immediately searchable without waiting for a full-corpus finalize.
+   */
+  private async scoreBookPostingsIncremental(
+    client: PoolClient,
+    bookId: string,
+  ): Promise<void> {
+    await client.query(
+      `UPDATE knowledge.postings p
+          SET bm25_weight =
+                coalesce(t.idf, ln(1 + (greatest(s.total_chunks, 1) - 0.5) / 1.5))
+                * p.term_freq * (s.bm25_k1 + 1)
+                / (p.term_freq + s.bm25_k1 * (1 - s.bm25_b + s.bm25_b * c.token_count / s.avg_chunk_len))
+         FROM knowledge.terms t,
+              knowledge.chunks c,
+              knowledge.index_stats s
+        WHERE p.book_id = $1
+          AND t.id = p.term_id
+          AND c.id = p.chunk_id
+          AND s.avg_chunk_len > 0`,
+      [bookId],
+    );
+  }
+
+  /**
+   * Record that a book is waiting in the indexing queue, so the admin UI can
+   * show "Queued" instead of "Not indexed". Leaves a book that is indexing
+   * right now alone; its job will mark it again when it starts.
+   */
+  async markQueued(book: {
+    bookId: string;
+    title?: string;
+    author?: string;
+  }): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO knowledge.indexed_books (book_id, title, author, status)
+       VALUES ($1, $2, $3, 'pending')
+       ON CONFLICT (book_id) DO UPDATE
+         SET status = 'pending', error = NULL
+       WHERE knowledge.indexed_books.status <> 'indexing'`,
+      [book.bookId, book.title ?? null, book.author ?? null],
+    );
+  }
+
   async markIndexing(bookId: string): Promise<void> {
     await this.pool.query(
       `INSERT INTO knowledge.indexed_books (book_id, status)
@@ -201,6 +253,69 @@ export class InvertedIndexRepository {
        ON CONFLICT (book_id) DO UPDATE SET status = 'failed', error = EXCLUDED.error`,
       [bookId, error],
     );
+  }
+
+  /**
+   * Remove a book from the index. Postings go with their chunks (ON DELETE
+   * CASCADE); terms.doc_freq/idf stay stale until the next finalize, which
+   * dirty_books flags.
+   */
+  async deleteBook(bookId: string): Promise<number> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const res = await client.query(
+        'DELETE FROM knowledge.chunks WHERE book_id = $1',
+        [bookId],
+      );
+      const books = await client.query(
+        'DELETE FROM knowledge.indexed_books WHERE book_id = $1',
+        [bookId],
+      );
+      if ((res.rowCount ?? 0) > 0 || (books.rowCount ?? 0) > 0) {
+        await client.query(
+          'UPDATE knowledge.index_stats SET dirty_books = dirty_books + 1',
+        );
+      }
+      await client.query('COMMIT');
+      return res.rowCount ?? 0;
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** Statuses for many books in one query (admin book table). */
+  async getBookStatuses(bookIds: string[]): Promise<BookIndexStatus[]> {
+    if (bookIds.length === 0) return [];
+    const { rows } = await this.pool.query<{
+      book_id: string;
+      status: BookIndexStatus['status'];
+      chunk_count: number;
+      token_count: string;
+      error: string | null;
+      indexed_at: Date | null;
+    }>(
+      `SELECT book_id, status, chunk_count, token_count, error, indexed_at
+         FROM knowledge.indexed_books WHERE book_id = ANY($1::text[])`,
+      [bookIds],
+    );
+    const byId = new Map(rows.map((r) => [r.book_id, r]));
+    return bookIds.map((bookId) => {
+      const row = byId.get(bookId);
+      return row
+        ? {
+            bookId,
+            status: row.status,
+            chunkCount: row.chunk_count,
+            tokenCount: Number(row.token_count),
+            error: row.error,
+            indexedAt: row.indexed_at,
+          }
+        : { bookId, status: 'not_found', chunkCount: 0, tokenCount: 0 };
+    });
   }
 
   async getBookStatus(bookId: string): Promise<BookIndexStatus> {
@@ -229,27 +344,41 @@ export class InvertedIndexRepository {
     };
   }
 
-  /** Recompute df, IDF, N, avgdl and every posting's BM25 weight. */
-  async refreshStats(): Promise<IndexStatsResponse> {
-    await this.pool.query('SELECT knowledge.refresh_index_stats()');
+  /** Read current corpus statistics including dirty_books since last finalize. */
+  async getStats(): Promise<IndexStatsResponse> {
     const { rows } = await this.pool.query<{
       total_chunks: string;
       total_books: number;
+      dirty_books: number;
       avg_chunk_len: number;
       updated_at: Date;
       total_terms: string;
     }>(
-      `SELECT s.total_chunks, s.total_books, s.avg_chunk_len, s.updated_at,
+      // Book/chunk totals are live (indexed_books has one row per book), so
+      // they're right between finalizes. avg_chunk_len stays the cached BM25
+      // value, which is what ranking uses.
+      `SELECT b.total_chunks, b.total_books, s.dirty_books, s.avg_chunk_len, s.updated_at,
               (SELECT count(*) FROM knowledge.terms) AS total_terms
-         FROM knowledge.index_stats s`,
+         FROM knowledge.index_stats s,
+              (SELECT count(*)::int AS total_books,
+                      coalesce(sum(chunk_count), 0) AS total_chunks
+                 FROM knowledge.indexed_books
+                WHERE status = 'done') b`,
     );
     const s = rows[0];
     return {
       totalChunks: Number(s.total_chunks),
       totalBooks: s.total_books,
+      dirtyBooks: s.dirty_books,
       totalTerms: Number(s.total_terms),
       avgChunkLen: s.avg_chunk_len,
       updatedAt: s.updated_at,
     };
+  }
+
+  /** Recompute df, IDF, N, avgdl and every posting's BM25 weight; resets dirty_books = 0. */
+  async refreshStats(): Promise<IndexStatsResponse> {
+    await this.pool.query('SELECT knowledge.refresh_index_stats()');
+    return this.getStats();
   }
 }

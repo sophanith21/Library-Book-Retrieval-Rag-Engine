@@ -127,4 +127,17 @@ export class Bm25SearchRepository {
     }
     return byChunk;
   }
+
+  async rankChunks(termIds: number[], topK: number): Promise<string[]> {
+  const { rows } = await this.pool.query<{ chunk_id: string }>(
+    `SELECT chunk_id
+       FROM knowledge.postings
+      WHERE term_id = ANY($1::int[])
+      GROUP BY chunk_id
+      ORDER BY coalesce(sum(bm25_weight), 0) DESC, chunk_id
+      LIMIT $2`,
+    [termIds, topK],
+  );
+  return rows.map((r) => r.chunk_id);
+}
 }
