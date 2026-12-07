@@ -1,0 +1,229 @@
+
+services:
+  # ==========================================
+  # Edge Gateway: Unified reverse proxy
+  # Routes:
+  #   - UI Route (/)             -> Configured in nginx.conf
+  #   - API Route (/api/)        -> API Gateway container
+  #   - Monitoring (/monitoring/) -> Grafana container
+  # ==========================================
+  edge-gateway:
+    image: ${DOCKER_USERNAME}/library-engine:edge-gateway
+    ports:
+      - "80:80"
+    volumes:
+      - ../infra/edge-gateway/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api-gateway
+      - otel-lgtm
+    restart: unless-stopped
+
+  # ==========================================
+  # API Gateway: HTTP Entrypoint
+  # ==========================================
+  api-gateway:
+    image: ${DOCKER_USERNAME}/library-engine:api-gateway-${IMAGE_TAG}
+    environment:
+      PORT: 3000
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_SERVICE_NAME: api-gateway
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://localhost:3000/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ==========================================
+  # Authentication Microservice
+  # ==========================================
+  auth:
+    image: ${DOCKER_USERNAME}/library-engine:auth-${IMAGE_TAG}
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      DATABASE_URL: ${DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: 7d
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@libre.local}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_SERVICE_NAME: auth
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ==========================================
+  # Book Microservice
+  # ==========================================
+  book:
+    image: ${DOCKER_USERNAME}/library-engine:book-${IMAGE_TAG}
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      DATABASE_URL: ${DATABASE_URL}
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_BUCKET: books
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_SERVICE_NAME: book
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_started
+    restart: unless-stopped
+
+  # ==========================================
+  # Indexing Microservice
+  # ==========================================
+  indexing:
+    image: ${DOCKER_USERNAME}/library-engine:indexing-${IMAGE_TAG}
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      DATABASE_URL: ${DATABASE_URL}
+      EMBEDDING_PROVIDER: tei
+      EMBEDDING_API_URL: http://embeddings:80
+      EMBEDDING_MODEL: BAAI/bge-small-en-v1.5
+      EMBEDDING_DIMENSIONS: 384
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_SERVICE_NAME: indexing
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      embeddings:
+        condition: service_started
+    restart: unless-stopped
+
+  # ==========================================
+  # Retrieval Microservice
+  # ==========================================
+  retrieval:
+    image: ${DOCKER_USERNAME}/library-engine:retrieval-${IMAGE_TAG}
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      DATABASE_URL: ${DATABASE_URL}
+      EMBEDDING_PROVIDER: tei
+      EMBEDDING_API_URL: http://embeddings:80
+      EMBEDDING_MODEL: BAAI/bge-small-en-v1.5
+      EMBEDDING_DIMENSIONS: 384
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_SERVICE_NAME: retrieval
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      embeddings:
+        condition: service_started
+    restart: unless-stopped
+
+  # ==========================================
+  # LLM Microservice
+  # ==========================================
+  llm:
+    image: ${DOCKER_USERNAME}/library-engine:llm-${IMAGE_TAG}
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      OLLAMA_HOST: ${OLLAMA_HOST}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+      OTEL_SERVICE_NAME: llm
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ==========================================
+  # RabbitMQ Event Bus / Message Broker
+  # ==========================================
+  rabbitmq:
+    image: ${DOCKER_USERNAME}/library-engine:rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ==========================================
+  # PostgreSQL Database with PgVector
+  # ==========================================
+  postgres:
+    image: ${DOCKER_USERNAME}/library-engine:postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # ==========================================
+  # SeaweedFS S3-compatible Object Storage
+  # ==========================================
+  seaweedfs:
+    image: ${DOCKER_USERNAME}/library-engine:seaweedfs
+    command: server -dir=/data -s3 -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      - "8333:8333"
+    volumes:
+      - seaweeddata:/data
+      - ../infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    restart: unless-stopped
+
+  # ==========================================
+  # HuggingFace Text Embeddings Inference
+  # ==========================================
+  embeddings:
+    image: ${DOCKER_USERNAME}/library-engine:embeddings
+    platform: linux/amd64
+    command: --model-id BAAI/bge-small-en-v1.5 --port 80
+    volumes:
+      - hf_cache:/data
+    restart: unless-stopped
+
+  # ==========================================
+  # Grafana OpenTelemetry LGTM
+  # ==========================================
+  otel-lgtm:
+    image: ${DOCKER_USERNAME}/library-engine:otel-lgtm
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/grafana/conf/provisioning/dashboards/lbre/lbre-overview.json
+    volumes:
+      - ../infra/grafana/provisioning/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/lbre.yaml:ro
+      - ../infra/grafana/dashboards/lbre-overview.json:/otel-lgtm/grafana/conf/provisioning/dashboards/lbre/lbre-overview.json:ro
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  seaweeddata:
+  rabbitmqdata:
+  hf_cache:

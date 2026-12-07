@@ -1,3 +1,4 @@
+
 name: Frontend CD - Docker Hub
 
 on:
@@ -7,6 +8,12 @@ on:
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend-cd.yml'
+
+  workflow_dispatch:
+
+concurrency:
+  group: library-engine-frontend-production
+  cancel-in-progress: false
 
 jobs:
   frontend-cd:
@@ -39,11 +46,83 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Build Docker image
-        run: docker build -t ${{ secrets.DOCKER_USERNAME }}/frontend .
+      - name: Build and Push Frontend Image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build \
+            --platform linux/amd64 \
+            -t gekheang/frontend:latest \
+            -t gekheang/frontend:$IMAGE_TAG \
+            .
 
-      - name: Push Docker image
-        run: docker push ${{ secrets.DOCKER_USERNAME }}/frontend
+          docker push gekheang/frontend:latest
+          docker push gekheang/frontend:$IMAGE_TAG
 
-      - name: Deploy to Render
-        run: curl -X POST "${{ secrets.FRONTEND_RENDER_DEPLOY_HOOK }}"
+  # Deploy frontend directly using Docker CLI
+  deploy-to-digitalocean:
+    runs-on: ubuntu-latest
+
+    needs:
+      - frontend-cd
+
+    env:
+      DEPLOY_SHA: ${{ github.sha }}
+
+    steps:
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.DO_SSH_PRIVATE_KEY }}
+
+      - name: Configure SSH known hosts
+        env:
+          DO_KNOWN_HOSTS: ${{ secrets.DO_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$DO_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy Frontend
+        env:
+          DO_HOST: ${{ secrets.DO_HOST }}
+          DO_USERNAME: ${{ secrets.DO_USERNAME }}
+        run: |
+          ssh -o StrictHostKeyChecking=yes \
+            "$DO_USERNAME@$DO_HOST" \
+            "bash -s -- '$DEPLOY_SHA'" <<'REMOTE_SCRIPT'
+
+          set -Eeuo pipefail
+
+          IMAGE_TAG="$1"
+          IMAGE="gekheang/frontend:$IMAGE_TAG"
+          CONTAINER="library-frontend"
+
+          echo "Pulling frontend image..."
+          docker pull "$IMAGE"
+
+          echo "Stopping previous frontend container..."
+          docker rm -f "$CONTAINER" 2>/dev/null || true
+
+          echo "Starting new frontend container..."
+          docker run -d \
+            --name "$CONTAINER" \
+            --restart unless-stopped \
+            -p 5173:80 \
+            "$IMAGE"
+
+          echo "Frontend deployment status:"
+          docker ps --filter "name=$CONTAINER"
+
+          REMOTE_SCRIPT
+
+      - name: Verify Deployment
+        env:
+          DO_HOST: ${{ secrets.DO_HOST }}
+          DO_USERNAME: ${{ secrets.DO_USERNAME }}
+        run: |
+          ssh -o StrictHostKeyChecking=yes \
+            "$DO_USERNAME@$DO_HOST" \
+            "docker inspect --format='{{.State.Status}}' library-frontend"
