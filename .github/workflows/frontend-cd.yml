@@ -110,7 +110,7 @@ jobs:
           docker run -d \
             --name "$CONTAINER" \
             --restart unless-stopped \
-            -p 5173:80 \
+            --network backend_default \
             "$IMAGE"
 
           echo "Frontend deployment status:"
