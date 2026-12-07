@@ -4,17 +4,31 @@ services:
   #   - Static / UI Route (/)     -> Host Vite Dev Server (host.docker.internal:5173)
   #   - API Route (/api/)         -> API Gateway container (api-gateway:3000)
   #   - Monitoring (/monitoring/) -> Grafana container (otel-lgtm:3000)
+  
   edge-gateway:
-    image: nginx:alpine
+    image: ${DOCKER_USERNAME}/library-engine:edge-gateway
     ports:
-      - '80:80'
-    extra_hosts:
-      - 'host.docker.internal:host-gateway'
+      - "80:80"
+    environment:
+      UI_DEV_SERVER: ${UI_DEV_SERVER:-host.docker.internal:5173}
+      API_GATEWAY: ${API_GATEWAY:-api-gateway:3000}
+      GRAFANA_SERVER: ${GRAFANA_SERVER:-otel-lgtm:3000}
+      SERVER_NAME: ${SERVER_NAME:-_}
+      ROOT_MODE: ${ROOT_MODE:-frontend}
+
+      NGINX_ENVSUBST_TEMPLATE_DIR: /etc/nginx/templates
+      NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
+      NGINX_ENVSUBST_FILTER: "^(UI_DEV_SERVER|API_GATEWAY|GRAFANA_SERVER|SERVER_NAME|ROOT_MODE)$"
+
     volumes:
-      - ../infra/edge-gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../infra/edge-gateway/templates:/etc/nginx/templates:ro
+
     depends_on:
       - api-gateway
       - otel-lgtm
+
+    restart: unless-stopped
+
 
   # API Gateway: HTTP Entrypoint for Backend Microservices
   api-gateway:
