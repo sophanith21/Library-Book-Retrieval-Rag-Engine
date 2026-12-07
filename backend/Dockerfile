@@ -26,6 +26,6 @@ COPY --from=build /app/dist/apps/${APP} ./dist
 
 # Copy generated Prisma Client
 COPY --from=build /app/libs/prisma/src/generated ./libs/prisma/src/generated
-
+COPY --from=build /app/prisma ./prisma
 # Start application
 CMD ["node", "dist/main.js"]
