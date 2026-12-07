@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
 
 # Prevent overlapping deployments.
-concurrency:
-  group: library-engine-production
-  cancel-in-progress: false
+# concurrency:
+#   group: library-engine-production
+#   cancel-in-progress: false
 
 jobs:
   # 1. Microservices Docker Image Release
