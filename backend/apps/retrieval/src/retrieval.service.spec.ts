@@ -33,7 +33,9 @@ describe('RetrievalService.hybridChunkIds', () => {
       embeddings as any,
     );
 
-    const result = await service.hybridChunkIds({ query: 'white whale' } as any);
+    const result = await service.hybridChunkIds({
+      query: 'white whale',
+    });
 
     expect(result).toEqual(['b', 'a', 'd', 'c']);
   });

@@ -173,7 +173,10 @@ export class BookService {
       title: row.title,
       author: row.author,
       totalChapters: chapters.length,
-      chapters: chapters.map((c) => ({ chapterNo: c.chapterNo, title: c.title })),
+      chapters: chapters.map((c) => ({
+        chapterNo: c.chapterNo,
+        title: c.title,
+      })),
       chapter: {
         chapterNo: current.chapterNo,
         title: current.title,
@@ -365,8 +368,8 @@ export class BookService {
     }
 
     if (this.readerCache.size >= READER_CACHE_MAX_BOOKS) {
-      const oldestKey = this.readerCache.keys().next().value;
-      if (oldestKey !== undefined) this.readerCache.delete(oldestKey);
+      const first = this.readerCache.keys().next();
+      if (!first.done) this.readerCache.delete(first.value);
     }
     this.readerCache.set(bookId, { key, chapters });
     return chapters;

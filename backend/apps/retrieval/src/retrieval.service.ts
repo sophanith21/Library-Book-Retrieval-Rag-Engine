@@ -14,7 +14,7 @@ import { EmbeddingService } from '@app/embeddings';
 import { analyzeQuery } from '@app/text-analysis';
 import { Bm25SearchRepository } from './bm25-search.repository';
 import { DenseSearchRepository } from './dense-search.repository';
-import { buildSnippet } from './snippet';
+import { buildSnippet, TermSpan } from './snippet';
 import { reciprocalRankFusion } from './rrf';
 
 const DEFAULT_LIMIT = 10;
@@ -285,7 +285,7 @@ export class RetrievalService {
             pageEntries.map((e) => e.chunkId),
             sparseRes.termIds,
           )
-        : new Map();
+        : new Map<string, TermSpan[]>();
 
     const results: HybridSearchResultItem[] = pageEntries.map((e) => ({
       bookId: e.bookId,
@@ -334,23 +334,30 @@ export class RetrievalService {
   }
 
   async hybridChunkIds(dto: DenseSearchQueryDto): Promise<string[]> {
-  const query = String(dto?.query ?? '').trim().slice(0, MAX_QUERY_LENGTH);
-  const topK = clampInt(dto?.topKChunks, DEFAULT_TOP_K_CHUNKS, 1, MAX_TOP_K_CHUNKS);
+    const query = String(dto?.query ?? '')
+      .trim()
+      .slice(0, MAX_QUERY_LENGTH);
+    const topK = clampInt(
+      dto?.topKChunks,
+      DEFAULT_TOP_K_CHUNKS,
+      1,
+      MAX_TOP_K_CHUNKS,
+    );
 
-  const [dense, sparseIds] = await Promise.all([
-    this.denseSearch({ ...dto, topKChunks: topK }),
-    this.sparseChunkIds(query, topK),
-  ]);
+    const [dense, sparseIds] = await Promise.all([
+      this.denseSearch({ ...dto, topKChunks: topK }),
+      this.sparseChunkIds(query, topK),
+    ]);
 
-  const denseIds = dense.topChunks.map((c) => c.chunkId);
-  return reciprocalRankFusion(sparseIds, denseIds);
-}
+    const denseIds = dense.topChunks.map((c) => c.chunkId);
+    return reciprocalRankFusion(sparseIds, denseIds);
+  }
 
-private async sparseChunkIds(query: string, topK: number): Promise<string[]> {
-  const terms = analyzeQuery(query);
-  if (terms.length === 0) return [];
-  const termIds = [...(await this.repo.lookupTerms(terms)).values()];
-  if (termIds.length === 0) return [];
-  return this.repo.rankChunks(termIds, topK);
-}
+  private async sparseChunkIds(query: string, topK: number): Promise<string[]> {
+    const terms = analyzeQuery(query);
+    if (terms.length === 0) return [];
+    const termIds = [...(await this.repo.lookupTerms(terms)).values()];
+    if (termIds.length === 0) return [];
+    return this.repo.rankChunks(termIds, topK);
+  }
 }
