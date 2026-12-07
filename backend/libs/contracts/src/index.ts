@@ -330,10 +330,12 @@ export class HybridSearchResponse {
 }
 
 export class ChunkContextItem {
+  chunkId?: string;
   bookId!: string;
   title?: string;
   author?: string;
   chapterNo?: number;
+  pageNo?: number;
   content!: string;
 }
 
@@ -343,10 +345,12 @@ export class SynthesizeQueryDto {
 }
 
 export class CitationItem {
+  chunkId?: string;
   bookId!: string;
   title?: string;
   author?: string;
   chapterNo?: number;
+  pageNo?: number;
   quoteSnippet!: string;
 }
 
