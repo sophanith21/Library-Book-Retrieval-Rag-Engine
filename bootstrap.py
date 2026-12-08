@@ -981,13 +981,17 @@ def main() -> None:
 
                 if cover_bytes:
                     cover_key = f"covers/{bid}.jpg"
-                    cover_url, did_up = s3.put_object_idempotent(
+                    _, did_up = s3.put_object_idempotent(
                         cover_key,
                         cover_bytes,
                         content_type="image/jpeg",
                         force=args.force,
                     )
-                    b["coverUrl"] = cover_url
+
+                    b["coverUrl"] = (
+                        f"{DEFAULT_S3_PUBLIC_ENDPOINT.rstrip('/')}/"
+                        f"{args.s3_bucket}/{cover_key}"
+                    )
                     uploaded_count += int(did_up)
                     skipped_count += int(not did_up)
 
