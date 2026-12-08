@@ -1,19 +1,20 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   DenseSearchQueryDto,
   DenseSearchResponse,
-  SearchQueryDto,
-  SearchResponse,
   HybridSearchQueryDto,
   HybridSearchResponse,
+  HybridSearchResultItem,
   RankedChunk,
-  SearchResultBookCard
+  SearchQueryDto,
+  SearchResponse,
+  SearchResultBookCard,
 } from '@app/contracts';
 import { EmbeddingService } from '@app/embeddings';
 import { analyzeQuery } from '@app/text-analysis';
 import { Bm25SearchRepository } from './bm25-search.repository';
 import { DenseSearchRepository } from './dense-search.repository';
-import { buildSnippet } from './snippet';
+import { buildSnippet, TermSpan } from './snippet';
 import { reciprocalRankFusion } from './rrf';
 
 const DEFAULT_LIMIT = 10;
@@ -35,6 +36,8 @@ const clampInt = (
 
 @Injectable()
 export class RetrievalService {
+  private readonly logger = new Logger(RetrievalService.name);
+
   constructor(
     private readonly repo: Bm25SearchRepository,
     private readonly denseRepo: DenseSearchRepository,
@@ -159,65 +162,162 @@ export class RetrievalService {
     };
   }
 
+  /**
+   * Hybrid book search fusing sparse BM25 and dense semantic vector rankings
+   * via Reciprocal Rank Fusion (RRF): sum(1 / (rrfK + rank_i)).
+   */
   async hybridSearch(dto: HybridSearchQueryDto): Promise<HybridSearchResponse> {
+    const startedAt = Date.now();
     const query = String(dto?.query ?? '')
       .trim()
       .slice(0, MAX_QUERY_LENGTH);
-
+    const limit = clampInt(dto?.limit, DEFAULT_LIMIT, 1, MAX_LIMIT);
+    const offset = clampInt(dto?.offset, 0, 0, MAX_OFFSET);
+    const rrfK = clampInt(dto?.rrfK, 60, 1, 1000);
     const topKChunks = clampInt(
       dto?.topKChunks,
       5,
       1,
       MAX_TOP_K_CHUNKS,
     );
-    const candidateK = Math.min(
+    const terms = analyzeQuery(query);
+
+    if (!query) {
+      return {
+        query,
+        terms: [],
+        model: this.embeddings.model,
+        total: 0,
+        limit,
+        offset,
+        tookMs: Date.now() - startedAt,
+        results: [],
+        topFusedChunks: [],
+        books: [],
+      };
+    }
+
+    const candidateLimit = Math.min(200, Math.max(60, (limit + offset) * 3));
+    const candidateChunkLimit = Math.min(
       MAX_TOP_K_CHUNKS,
       Math.max(DEFAULT_TOP_K_CHUNKS, topKChunks * 4),
     );
-    const rrfK = clampInt(dto?.rrfK, 60, 1, 1000);
 
-    if (!query) {
-      return { query, topFusedChunks: [], books: [] };
-    }
-
-    const [queryEmbedding, sparseIds] = await Promise.all([
-      this.embeddings.embedQuery(query),
-      this.sparseChunkIds(query, candidateK),
+    const [sparseRes, denseRes] = await Promise.all([
+      (async () => {
+        if (terms.length === 0) {
+          return {
+            termIds: [] as number[],
+            hits: [],
+            chunkIds: [] as string[],
+          };
+        }
+        const termIds = [...(await this.repo.lookupTerms(terms)).values()];
+        if (termIds.length === 0) {
+          return { termIds, hits: [], chunkIds: [] as string[] };
+        }
+        const [bookResults, chunkIds] = await Promise.all([
+          this.repo.rankBooks(termIds, candidateLimit, 0),
+          this.repo.rankChunks(termIds, candidateChunkLimit),
+        ]);
+        return { termIds, hits: bookResults.hits, chunkIds };
+      })(),
+      (async () => {
+        try {
+          const queryEmbedding = await this.embeddings.embedQuery(query);
+          const [bookResults, chunkHits] = await Promise.all([
+            this.denseRepo.rankBooks(queryEmbedding, candidateLimit, 0),
+            this.denseRepo.rankChunks(queryEmbedding, candidateChunkLimit),
+          ]);
+          return { hits: bookResults.hits, chunkHits };
+        } catch (err) {
+          this.logger.warn(
+            `Dense search unavailable during hybridSearch; falling back to sparse BM25: ${err instanceof Error ? err.message : err}`,
+          );
+          return { hits: [], chunkHits: [] };
+        }
+      })(),
     ]);
 
-    const denseHits = await this.denseRepo.rankChunks(
-      queryEmbedding,
-      candidateK,
-    );
-    const denseIds = denseHits.map((chunk) => chunk.chunkId);
+    interface FusedEntry {
+      bookId: string;
+      title: string;
+      author: string | null;
+      chunkId: string;
+      chapterNo: number;
+      chunkNo: number;
+      content: string;
+      rrfScore: number;
+      sparseRank?: number;
+      denseRank?: number;
+      matchedTerms?: number;
+    }
 
-    const fusedIds = reciprocalRankFusion(
-      sparseIds,
-      denseIds,
+    const byBook = new Map<string, FusedEntry>();
+
+    sparseRes.hits.forEach((h, i) => {
+      const rank = i + 1;
+      byBook.set(h.bookId, {
+        bookId: h.bookId,
+        title: h.title ?? h.bookId,
+        author: h.author,
+        chunkId: h.chunkId,
+        chapterNo: h.chapterNo,
+        chunkNo: h.chunkNo,
+        content: h.content,
+        rrfScore: 1 / (rrfK + rank),
+        sparseRank: rank,
+        matchedTerms: h.matchedTerms,
+      });
+    });
+
+    denseRes.hits.forEach((h, i) => {
+      const rank = i + 1;
+      const contrib = 1 / (rrfK + rank);
+      const existing = byBook.get(h.bookId);
+      if (existing) {
+        existing.rrfScore += contrib;
+        existing.denseRank = rank;
+      } else {
+        byBook.set(h.bookId, {
+          bookId: h.bookId,
+          title: h.title ?? h.bookId,
+          author: h.author,
+          chunkId: h.chunkId,
+          chapterNo: h.chapterNo,
+          chunkNo: h.chunkNo,
+          content: h.content,
+          rrfScore: contrib,
+          denseRank: rank,
+        });
+      }
+    });
+
+    const denseChunkIds = denseRes.chunkHits.map((chunk) => chunk.chunkId);
+    const fusedChunkIds = reciprocalRankFusion(
+      sparseRes.chunkIds,
+      denseChunkIds,
       rrfK,
       topKChunks,
     );
-
-    const storedChunks = await this.denseRepo.findChunksByIds(fusedIds);
+    const storedChunks = await this.denseRepo.findChunksByIds(fusedChunkIds);
     const chunksById = new Map(
       storedChunks.map((chunk) => [chunk.chunkId, chunk]),
     );
-    const sparseRanks = new Map(
-      sparseIds.map((id, index) => [id, index + 1]),
+    const sparseChunkRanks = new Map(
+      sparseRes.chunkIds.map((id, index) => [id, index + 1]),
     );
-    const denseRanks = new Map(
-      denseIds.map((id, index) => [id, index + 1]),
+    const denseChunkRanks = new Map(
+      denseChunkIds.map((id, index) => [id, index + 1]),
     );
-
     const topFusedChunks: RankedChunk[] = [];
 
-    for (const chunkId of fusedIds) {
+    for (const chunkId of fusedChunkIds) {
       const chunk = chunksById.get(chunkId);
       if (!chunk) continue;
 
-      const sparseRank = sparseRanks.get(chunkId);
-      const denseRank = denseRanks.get(chunkId);
-
+      const sparseRank = sparseChunkRanks.get(chunkId);
+      const denseRank = denseChunkRanks.get(chunkId);
       topFusedChunks.push({
         chunkId: chunk.chunkId,
         bookId: chunk.bookId,
@@ -234,34 +334,52 @@ export class RetrievalService {
       });
     }
 
-    const booksById = new Map<string, SearchResultBookCard>();
+    const fused = [...byBook.values()].sort(
+      (a, b) => b.rrfScore - a.rrfScore || a.bookId.localeCompare(b.bookId),
+    );
+    const total = fused.length;
+    const pageEntries = fused.slice(offset, offset + limit);
 
-    for (const chunk of topFusedChunks) {
-      const existing = booksById.get(chunk.bookId);
+    const spans =
+      sparseRes.termIds.length > 0 && pageEntries.length > 0
+        ? await this.repo.termSpans(
+            pageEntries.map((e) => e.chunkId),
+            sparseRes.termIds,
+          )
+        : new Map<string, TermSpan[]>();
 
-      if (!existing || chunk.rrfScore > existing.highestRrfScore) {
-        booksById.set(chunk.bookId, {
-          bookId: chunk.bookId,
-          title: chunk.title ?? chunk.bookId,
-          author: chunk.author ?? 'Unknown',
-          topSnippet: chunk.content.slice(0, 240),
-          highestRrfScore: chunk.rrfScore,
-        });
-      }
-    }
+    const results: HybridSearchResultItem[] = pageEntries.map((e) => ({
+      bookId: e.bookId,
+      title: e.title,
+      author: e.author,
+      score: e.rrfScore,
+      sparseRank: e.sparseRank,
+      denseRank: e.denseRank,
+      matchedTerms: e.matchedTerms,
+      chapterNo: e.chapterNo,
+      chunkNo: e.chunkNo,
+      snippet: buildSnippet(e.content, spans.get(e.chunkId) ?? []),
+    }));
+
+    const books: SearchResultBookCard[] = results.map((r) => ({
+      bookId: r.bookId,
+      title: r.title,
+      author: r.author ?? 'Unknown',
+      topSnippet: r.snippet.text,
+      highestRrfScore: r.score,
+    }));
 
     return {
       query,
+      terms,
+      model: this.embeddings.model,
+      total,
+      limit,
+      offset,
+      tookMs: Date.now() - startedAt,
+      results,
       topFusedChunks,
-      books: [...booksById.values()],
+      books,
     };
   }
-
-private async sparseChunkIds(query: string, topK: number): Promise<string[]> {
-  const terms = analyzeQuery(query);
-  if (terms.length === 0) return [];
-  const termIds = [...(await this.repo.lookupTerms(terms)).values()];
-  if (termIds.length === 0) return [];
-  return this.repo.rankChunks(termIds, topK);
-}
 }

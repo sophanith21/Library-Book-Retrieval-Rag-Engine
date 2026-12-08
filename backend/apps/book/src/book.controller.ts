@@ -4,11 +4,13 @@ import {
   BookFileUrlResponse,
   BookItem,
   BookListResponse,
+  BookReadResponse,
   CategoryCount,
   CreateBookDto,
   DeleteBookResponse,
   ListBooksQueryDto,
   PATTERNS,
+  ReadBookChapterMessage,
   UpdateBookMessage,
   UploadBookMessage,
   UploadBookResponse,
@@ -37,6 +39,13 @@ export class BookController {
   @MessagePattern(PATTERNS.BOOK.GET_FILE_URL)
   getFileUrl(@Payload() id: string): Promise<BookFileUrlResponse> {
     return this.bookService.getFileUrl(id);
+  }
+
+  @MessagePattern(PATTERNS.BOOK.READ_CHAPTER)
+  readChapter(
+    @Payload() msg: ReadBookChapterMessage,
+  ): Promise<BookReadResponse> {
+    return this.bookService.readChapter(msg?.id, msg?.chapter);
   }
 
   @MessagePattern(PATTERNS.BOOK.CREATE)

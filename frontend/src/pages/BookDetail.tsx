@@ -71,24 +71,22 @@ export function BookDetail() {
 
           <div className="actions">
             {b.hasFile ? (
-              user ? (
+              <>
+                <Link
+                  to={`/books/${encodeURIComponent(b.id)}/read`}
+                  className="btn"
+                >
+                  Read online
+                </Link>
                 <button
                   type="button"
-                  className="btn"
+                  className="btn btn-ghost"
                   onClick={onDownload}
                   disabled={download.isPending}
                 >
                   {download.isPending ? "Preparing…" : "Download EPUB"}
                 </button>
-              ) : (
-                <Link
-                  to="/login"
-                  state={{ from: `/books/${b.id}` }}
-                  className="btn"
-                >
-                  Sign in to download
-                </Link>
-              )
+              </>
             ) : (
               <span className="muted small">
                 No EPUB file is stored for this book.
