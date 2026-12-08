@@ -61,16 +61,18 @@ describe('RetrievalService.hybridSearch', () => {
           rank: index + 1,
         })),
       ),
-      findChunksByIds: jest.fn().mockImplementation(async (ids: string[]) =>
-        ids.map((chunkId, index) => ({
-          chunkId,
-          bookId: `book-${chunkId}`,
-          title: `Title ${chunkId}`,
-          author: 'Author',
-          chapterNo: 1,
-          chunkNo: index + 1,
-          content: `Full passage ${chunkId}`,
-        })),
+      findChunksByIds: jest.fn().mockImplementation((ids: string[]) =>
+        Promise.resolve(
+          ids.map((chunkId, index) => ({
+            chunkId,
+            bookId: `book-${chunkId}`,
+            title: `Title ${chunkId}`,
+            author: 'Author',
+            chapterNo: 1,
+            chunkNo: index + 1,
+            content: `Full passage ${chunkId}`,
+          })),
+        ),
       ),
     };
     const embeddings = {

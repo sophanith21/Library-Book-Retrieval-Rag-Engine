@@ -1,15 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import {
-  beforeEach,
-  describe,
-  expect,
-  it,
-  jest,
-} from '@jest/globals';
-import {
-  SynthesizeQueryDto,
-  SynthesizeResponse,
-} from '@app/contracts';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { SynthesizeQueryDto, SynthesizeResponse } from '@app/contracts';
 import { LlmController } from './llm.controller';
 import { RagService } from './rag/rag.service';
 
@@ -17,10 +8,11 @@ describe('LlmController', () => {
   let controller: LlmController;
   const ragService = {
     synthesize: jest.fn(
-      async (_request: SynthesizeQueryDto): Promise<SynthesizeResponse> => ({
-        overview: '',
-        citations: [],
-      }),
+      (request: SynthesizeQueryDto): Promise<SynthesizeResponse> =>
+        Promise.resolve({
+          overview: request.query,
+          citations: [],
+        }),
     ),
   };
 
