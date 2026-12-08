@@ -9,6 +9,7 @@ import { BooksGatewayController } from './books.controller';
 import { HealthController } from './health.controller';
 import { IndexingGatewayController } from './indexing.controller';
 import { SearchGatewayController } from './search.controller';
+import { RagGatewayController } from './rag.controller';
 
 const rmqClient = (name: string, queue: string) => ({
   name,
@@ -27,6 +28,7 @@ const rmqClient = (name: string, queue: string) => ({
       rmqClient(SERVICES.BOOK, QUEUES.BOOK),
       rmqClient(SERVICES.INDEXING, QUEUES.INDEXING),
       rmqClient(SERVICES.RETRIEVAL, QUEUES.RETRIEVAL),
+      rmqClient(SERVICES.LLM, QUEUES.LLM),
     ]),
   ],
   controllers: [
@@ -36,6 +38,7 @@ const rmqClient = (name: string, queue: string) => ({
     HealthController,
     IndexingGatewayController,
     SearchGatewayController,
+    RagGatewayController,
   ],
   providers: [ApiGatewayService, AuthGuard],
 })
