@@ -424,17 +424,30 @@ export class HybridSearchQueryDto {
   query!: string;
   limit?: number;
   rrfK?: number;
+  topKChunks?: number;
 }
 
 export class RankedChunk {
   chunkId!: number | string;
   bookId!: string;
+  title?: string;
+  author?: string | null;
   chapterNo!: number;
   chunkNo!: number;
   content!: string;
   sparseRank?: number;
   denseRank?: number;
   rrfScore!: number;
+}
+
+export interface StoredChunk {
+  chunkId: string;
+  bookId: string;
+  title: string | null;
+  author: string | null;
+  chapterNo: number;
+  chunkNo: number;
+  content: string;
 }
 
 export class SearchResultBookCard {

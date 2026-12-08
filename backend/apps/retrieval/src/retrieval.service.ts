@@ -4,6 +4,10 @@ import {
   DenseSearchResponse,
   SearchQueryDto,
   SearchResponse,
+  HybridSearchQueryDto,
+  HybridSearchResponse,
+  RankedChunk,
+  SearchResultBookCard
 } from '@app/contracts';
 import { EmbeddingService } from '@app/embeddings';
 import { analyzeQuery } from '@app/text-analysis';
@@ -155,18 +159,103 @@ export class RetrievalService {
     };
   }
 
-  async hybridChunkIds(dto: DenseSearchQueryDto): Promise<string[]> {
-  const query = String(dto?.query ?? '').trim().slice(0, MAX_QUERY_LENGTH);
-  const topK = clampInt(dto?.topKChunks, DEFAULT_TOP_K_CHUNKS, 1, MAX_TOP_K_CHUNKS);
+  async hybridSearch(dto: HybridSearchQueryDto): Promise<HybridSearchResponse> {
+    const query = String(dto?.query ?? '')
+      .trim()
+      .slice(0, MAX_QUERY_LENGTH);
 
-  const [dense, sparseIds] = await Promise.all([
-    this.denseSearch({ ...dto, topKChunks: topK }),
-    this.sparseChunkIds(query, topK),
-  ]);
+    const topKChunks = clampInt(
+      dto?.topKChunks,
+      5,
+      1,
+      MAX_TOP_K_CHUNKS,
+    );
+    const candidateK = Math.min(
+      MAX_TOP_K_CHUNKS,
+      Math.max(DEFAULT_TOP_K_CHUNKS, topKChunks * 4),
+    );
+    const rrfK = clampInt(dto?.rrfK, 60, 1, 1000);
 
-  const denseIds = dense.topChunks.map((c) => c.chunkId);
-  return reciprocalRankFusion(sparseIds, denseIds);
-}
+    if (!query) {
+      return { query, topFusedChunks: [], books: [] };
+    }
+
+    const [queryEmbedding, sparseIds] = await Promise.all([
+      this.embeddings.embedQuery(query),
+      this.sparseChunkIds(query, candidateK),
+    ]);
+
+    const denseHits = await this.denseRepo.rankChunks(
+      queryEmbedding,
+      candidateK,
+    );
+    const denseIds = denseHits.map((chunk) => chunk.chunkId);
+
+    const fusedIds = reciprocalRankFusion(
+      sparseIds,
+      denseIds,
+      rrfK,
+      topKChunks,
+    );
+
+    const storedChunks = await this.denseRepo.findChunksByIds(fusedIds);
+    const chunksById = new Map(
+      storedChunks.map((chunk) => [chunk.chunkId, chunk]),
+    );
+    const sparseRanks = new Map(
+      sparseIds.map((id, index) => [id, index + 1]),
+    );
+    const denseRanks = new Map(
+      denseIds.map((id, index) => [id, index + 1]),
+    );
+
+    const topFusedChunks: RankedChunk[] = [];
+
+    for (const chunkId of fusedIds) {
+      const chunk = chunksById.get(chunkId);
+      if (!chunk) continue;
+
+      const sparseRank = sparseRanks.get(chunkId);
+      const denseRank = denseRanks.get(chunkId);
+
+      topFusedChunks.push({
+        chunkId: chunk.chunkId,
+        bookId: chunk.bookId,
+        title: chunk.title ?? undefined,
+        author: chunk.author,
+        chapterNo: chunk.chapterNo,
+        chunkNo: chunk.chunkNo,
+        content: chunk.content,
+        sparseRank,
+        denseRank,
+        rrfScore:
+          (sparseRank ? 1 / (rrfK + sparseRank) : 0) +
+          (denseRank ? 1 / (rrfK + denseRank) : 0),
+      });
+    }
+
+    const booksById = new Map<string, SearchResultBookCard>();
+
+    for (const chunk of topFusedChunks) {
+      const existing = booksById.get(chunk.bookId);
+
+      if (!existing || chunk.rrfScore > existing.highestRrfScore) {
+        booksById.set(chunk.bookId, {
+          bookId: chunk.bookId,
+          title: chunk.title ?? chunk.bookId,
+          author: chunk.author ?? 'Unknown',
+          topSnippet: chunk.content.slice(0, 240),
+          highestRrfScore: chunk.rrfScore,
+        });
+      }
+    }
+
+    return {
+      query,
+      topFusedChunks,
+      books: [...booksById.values()],
+    };
+  }
 
 private async sparseChunkIds(query: string, topK: number): Promise<string[]> {
   const terms = analyzeQuery(query);

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { KNOWLEDGE_POOL } from '@app/knowledge-db';
 import { toPgVectorSql } from '@app/embeddings';
 import { Pool } from 'pg';
+import { StoredChunk } from '@app/contracts';
 
 export interface DenseChunkHit {
   chunkId: string;
@@ -147,5 +148,42 @@ export class DenseSearchRepository {
         score: r.score,
       })),
     };
+  }
+
+  async findChunksByIds(chunkIds: string[]): Promise<StoredChunk[]> {
+    if (chunkIds.length === 0) return [];
+
+    const { rows } = await this.pool.query<{
+      chunk_id: string;
+      book_id: string;
+      title: string | null;
+      author: string | null;
+      chapter_no: number;
+      chunk_no: number;
+      content: string;
+    }>(
+      `SELECT c.id::text AS chunk_id,
+              c.book_id,
+              ib.title,
+              ib.author,
+              c.chapter_no,
+              c.chunk_no,
+              c.content
+        FROM knowledge.chunks c
+        LEFT JOIN knowledge.indexed_books ib ON ib.book_id = c.book_id
+        WHERE c.id = ANY($1::bigint[])
+        ORDER BY array_position($1::bigint[], c.id)`,
+      [chunkIds],
+    );
+
+    return rows.map((row) => ({
+      chunkId: row.chunk_id,
+      bookId: row.book_id,
+      title: row.title,
+      author: row.author,
+      chapterNo: row.chapter_no,
+      chunkNo: row.chunk_no,
+      content: row.content,
+    }));
   }
 }

@@ -1,6 +1,6 @@
 import { RetrievalService } from './retrieval.service';
 
-describe('RetrievalService.hybridChunkIds', () => {
+describe('RetrievalService.hybridSearch', () => {
   it('fuses sparse and dense chunk ids with RRF', async () => {
     const repo = {
       lookupTerms: jest.fn().mockResolvedValue(new Map([['whale', 1]])),
@@ -33,7 +33,7 @@ describe('RetrievalService.hybridChunkIds', () => {
       embeddings as any,
     );
 
-    const result = await service.hybridChunkIds({ query: 'white whale' } as any);
+    const result = await service.hybridSearch({ query: 'white whale' } as any);
 
     expect(result).toEqual(['b', 'a', 'd', 'c']);
   });
