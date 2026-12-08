@@ -52,6 +52,10 @@ import requests
 
 
 DEFAULT_S3_ENDPOINT = os.getenv("S3_ENDPOINT", "http://localhost:8333")
+DEFAULT_S3_PUBLIC_ENDPOINT = os.getenv(
+    "S3_PUBLIC_ENDPOINT",
+    DEFAULT_S3_ENDPOINT
+)
 DEFAULT_S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "devaccess")
 DEFAULT_S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "devsecret")
 DEFAULT_S3_BUCKET = os.getenv("S3_BUCKET", "books")
