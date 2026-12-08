@@ -44,8 +44,12 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from typing import Any
+from dotenv import load_dotenv
+
+load_dotenv()
 
 import requests
+
 
 DEFAULT_S3_ENDPOINT = os.getenv("S3_ENDPOINT", "http://localhost:8333")
 DEFAULT_S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "devaccess")
@@ -57,6 +61,7 @@ DEFAULT_DATABASE_URL = os.getenv(
     "DATABASE_URL", "postgres://postgres:postgres@localhost:5433/app"
 )
 
+print("DEFAULT S3 ENDPOINT: ", DEFAULT_S3_ENDPOINT)
 
 # =============================================================================
 # Built-in sample books for instant smoke-testing (sparse + dense + RAG)
