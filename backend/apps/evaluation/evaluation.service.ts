@@ -51,7 +51,7 @@ export class EvaluationService {
 
   // Calculate Normalized Discounted Cumulative Gain at K, with the working
   // (actual and ideal relevance lists, DCG and IDCG) so results can be checked.
-  async ndcg_at_k(rankedRelevance: number[], k: number): Promise<NdcgResult> {
+  ndcg_at_k(rankedRelevance: number[], k: number): NdcgResult {
     if (!Number.isInteger(k) || k <= 0) {
       throw new BadRequestException('K must be a positive integer.');
     }

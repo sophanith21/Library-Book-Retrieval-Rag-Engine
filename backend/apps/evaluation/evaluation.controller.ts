@@ -63,7 +63,7 @@ export class EvaluationController {
 
   // Calculate NDCG@K.
   @MessagePattern(PATTERNS.RETRIEVAL.EVAL_NDCG)
-  async calculate_ndcg(@Payload() dto: EvalCalculateNdcgDto) {
+  calculate_ndcg(@Payload() dto: EvalCalculateNdcgDto) {
     try {
       const qrels = new Map<string, number | null>(
         Object.entries(dto.qrels ?? {}),
@@ -82,10 +82,7 @@ export class EvaluationController {
         return relevance;
       });
 
-      const result = await this.evaluationService.ndcg_at_k(
-        rankedRelevance,
-        dto.k,
-      );
+      const result = this.evaluationService.ndcg_at_k(rankedRelevance, dto.k);
 
       return {
         metric: `NDCG@${dto.k}`,
