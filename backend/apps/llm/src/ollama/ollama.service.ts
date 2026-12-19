@@ -33,11 +33,24 @@ export class OllamaService {
   private readonly model =
     process.env.OLLAMA_MODEL ?? 'llama3.2:latest';
 
+  /** How long Ollama keeps the model in memory after a request. */
+  private readonly keepAlive = process.env.OLLAMA_KEEP_ALIVE ?? '30m';
+
+  /** Hard cap on generated tokens (~8 tok/s on CPU, so 350 ≈ 45 s max). */
+  private readonly maxTokens = Number(process.env.OLLAMA_NUM_PREDICT ?? 350);
+
   private readonly timeoutMs = Number(
     process.env.OLLAMA_TIMEOUT_MS ?? 120000,
   );
 
-  async chat(messages: OllamaMessage[]): Promise<string> {
+  /**
+   * @param format 'json' for any valid JSON, or a JSON schema object to force
+   *   an exact shape (Ollama structured outputs).
+   */
+  async chat(
+    messages: OllamaMessage[],
+    format: 'json' | Record<string, unknown> = 'json',
+  ): Promise<string> {
     const controller = new AbortController();
 
     const timeout = setTimeout(
@@ -57,6 +70,13 @@ export class OllamaService {
             model: this.model,
             messages,
             stream: false,
+            // Constrain output; small models otherwise add prose around the
+            // JSON or drop required fields.
+            format,
+            // Low temperature keeps answers grounded and quotes verbatim.
+            options: { temperature: 0.2, num_predict: this.maxTokens },
+            // Avoid reloading the model after the default 5 idle minutes.
+            keep_alive: this.keepAlive,
           }),
           signal: controller.signal,
         },

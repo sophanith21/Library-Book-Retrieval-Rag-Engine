@@ -21,6 +21,29 @@ interface GeneratedCitation {
   quoteSnippet: string;
 }
 
+/** Forces Ollama to return exactly { overview, citations[] }. */
+const ANSWER_SCHEMA = {
+  type: 'object',
+  properties: {
+    // Without a minimum, llama3.2 3B often answers with just the book title.
+    // The maximum keeps generation time (~8 tokens/s on CPU) bounded.
+    overview: { type: 'string', minLength: 40, maxLength: 600 },
+    citations: {
+      type: 'array',
+      maxItems: 2,
+      items: {
+        type: 'object',
+        properties: {
+          chunkId: { type: 'string' },
+          quoteSnippet: { type: 'string', maxLength: 200 },
+        },
+        required: ['chunkId', 'quoteSnippet'],
+      },
+    },
+  },
+  required: ['overview', 'citations'],
+};
+
 interface GeneratedAnswer {
   overview: string;
   citations: GeneratedCitation[];
@@ -71,7 +94,7 @@ export class RagService {
 
       // 3. Ask Ollama to generate an answer
       const generatedText =
-        await this.ollamaService.chat(messages);
+        await this.ollamaService.chat(messages, ANSWER_SCHEMA);
 
       // 4. Parse and validate the generated JSON
       const generatedAnswer =
@@ -125,34 +148,37 @@ export class RagService {
 
       if (
         typeof answer.overview !== 'string' ||
-        !Array.isArray(answer.citations)
+        !answer.overview.trim()
       ) {
-        throw new Error('Invalid answer structure');
+        throw new Error('Missing overview');
       }
 
+      // An answer without citations is still usable; treat it as none.
+      const rawCitations = Array.isArray(answer.citations)
+        ? answer.citations
+        : [];
+
       const citations: GeneratedCitation[] =
-        answer.citations.map((item: unknown) => {
-          if (
-            typeof item !== 'object' ||
-            item === null
-          ) {
-            throw new Error('Invalid citation');
-          }
-
+        rawCitations.flatMap((item: unknown) => {
           const citation =
-            item as Record<string, unknown>;
+            typeof item === 'object' && item !== null
+              ? (item as Record<string, unknown>)
+              : {};
 
-          if (
-            typeof citation.chunkId !== 'string' ||
-            typeof citation.quoteSnippet !== 'string'
-          ) {
-            throw new Error('Invalid citation fields');
+          // Skip a malformed citation rather than failing the whole answer.
+          // Models sometimes emit numeric IDs, so accept those too.
+          const chunkId =
+            typeof citation.chunkId === 'string' ||
+            typeof citation.chunkId === 'number'
+              ? String(citation.chunkId)
+              : undefined;
+
+          if (!chunkId || typeof citation.quoteSnippet !== 'string') {
+            this.logger.warn('Skipped malformed citation from LLM');
+            return [];
           }
 
-          return {
-            chunkId: citation.chunkId,
-            quoteSnippet: citation.quoteSnippet,
-          };
+          return [{ chunkId, quoteSnippet: citation.quoteSnippet }];
         });
 
       return {

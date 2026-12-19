@@ -13,7 +13,13 @@ import {
   SynthesizeQueryDto,
   SynthesizeResponse,
 } from '@app/contracts';
-import { firstValueFrom, timeout } from 'rxjs';
+import { rpc } from './rpc-client';
+
+/**
+ * Passages sent to the LLM. The model's prompt-reading time grows with every
+ * passage (~5 s each on CPU), so keep this small. Override with RAG_TOP_K.
+ */
+const RAG_CONTEXT_CHUNKS = Number(process.env.RAG_TOP_K ?? 3);
 
 interface AskBody {
   query?: string;
@@ -36,17 +42,11 @@ export class RagGatewayController {
 
     const query = body.query.trim();
 
-    const retrieval = await firstValueFrom(
-      this.retrievalClient
-        .send<HybridSearchResponse>(
-          PATTERNS.RETRIEVAL.HYBRID_SEARCH,
-          {
-            query,
-            topKChunks: 5,
-            rrfK: 60,
-          },
-        )
-        .pipe(timeout(30_000)),
+    const retrieval = await rpc<HybridSearchResponse>(
+      this.retrievalClient,
+      PATTERNS.RETRIEVAL.HYBRID_SEARCH,
+      { query, topKChunks: RAG_CONTEXT_CHUNKS, rrfK: 60 },
+      { service: 'Retrieval', timeoutMs: 30_000 },
     );
 
     const booksById = new Map(
@@ -69,13 +69,11 @@ export class RagGatewayController {
       }),
     };
 
-    return firstValueFrom(
-      this.llmClient
-        .send<SynthesizeResponse>(
-          PATTERNS.LLM.SYNTHESIZE,
-          synthesisRequest,
-        )
-        .pipe(timeout(150_000)),
+    return rpc<SynthesizeResponse>(
+      this.llmClient,
+      PATTERNS.LLM.SYNTHESIZE,
+      synthesisRequest,
+      { service: 'LLM', timeoutMs: 150_000 },
     );
   }
 }
