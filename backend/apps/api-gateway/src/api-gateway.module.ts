@@ -6,7 +6,9 @@ import { ApiGatewayService } from './api-gateway.service';
 import { AuthGuard } from './auth.guard';
 import { AuthGatewayController } from './auth.controller';
 import { BooksGatewayController } from './books.controller';
+import { EvaluationGatewayController } from './evaluation.controller';
 import { HealthController } from './health.controller';
+import { MiniLmEvaluationGatewayController } from './minilm-evaluation.controller';
 import { IndexingGatewayController } from './indexing.controller';
 import { SearchGatewayController } from './search.controller';
 import { RagGatewayController } from './rag.controller';
@@ -35,7 +37,9 @@ const rmqClient = (name: string, queue: string) => ({
     ApiGatewayController,
     AuthGatewayController,
     BooksGatewayController,
+    EvaluationGatewayController,
     HealthController,
+    MiniLmEvaluationGatewayController,
     IndexingGatewayController,
     SearchGatewayController,
     RagGatewayController,

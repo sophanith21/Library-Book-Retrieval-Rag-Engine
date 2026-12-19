@@ -1559,3 +1559,98 @@ mark {
     width: 58px;
   }
 }
+
+/* Admin: evaluation pooling */
+.eval-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7rem auto;
+  gap: 0.75rem;
+  align-items: end;
+}
+.eval-form .field {
+  margin-bottom: 0;
+}
+@media (max-width: 640px) {
+  .eval-form {
+    grid-template-columns: 1fr;
+  }
+}
+.eval-grade {
+  width: auto;
+  min-width: 11rem;
+}
+.eval-submit {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}
+.eval-submit > span {
+  margin-right: auto;
+}
+.eval-passage {
+  font-family: var(--serif);
+  font-size: 1rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  max-width: 72ch;
+  margin: 0.6rem 0 0;
+}
+.table td:has(> .eval-passage) {
+  vertical-align: top;
+}
+.eval-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.eval-caption {
+  caption-side: top;
+  text-align: left;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+}
+
+/* Evaluation report: "Download PDF" prints only the Compare methods panel. */
+.print-only {
+  display: none;
+}
+@media print {
+  /* Drop everything around the report from the layout (not just hide it),
+     so the PDF has no blank pages. */
+  body.print-eval-report .site-header,
+  body.print-eval-report .site-footer,
+  body.print-eval-report .admin-header,
+  body.print-eval-report .admin-section > :not(.eval-report),
+  body.print-eval-report .no-print {
+    display: none !important;
+  }
+  body.print-eval-report .page {
+    padding: 0;
+  }
+  body.print-eval-report .eval-report {
+    margin: 0;
+    border: none;
+    padding: 0;
+  }
+  body.print-eval-report .print-only {
+    display: block;
+  }
+  body.print-eval-report .eval-report tr {
+    break-inside: avoid;
+  }
+  body.print-eval-report .eval-report .table-wrap {
+    overflow: visible;
+    break-inside: avoid;
+  }
+  /* One full-width table per method, stacked: BM25, Dense, Hybrid. */
+  body.print-eval-report .eval-breakdown {
+    display: block;
+  }
+  body.print-eval-report .eval-breakdown > .table-wrap {
+    margin-bottom: 1.25rem;
+  }
+}

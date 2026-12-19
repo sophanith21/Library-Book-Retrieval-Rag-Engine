@@ -15,6 +15,12 @@ import type {
   BookSort,
   CategoryCount,
   EmbedResponse,
+  EvalPoolRequest,
+  EvalNdcgRequest,
+  EvalNdcgResponse,
+  EvalPoolResponse,
+  EvalUpdateQrelsRequest,
+  EvalUpdateQrelsResponse,
   IndexStats,
   RagAnswer,
   SearchResponse,
@@ -238,5 +244,50 @@ export function useEmbedBackfill() {
     mutationFn: () =>
       api<EmbedResponse>("/indexing/embed", { method: "POST", body: {} }),
     onSuccess: invalidate,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Evaluation
+// ---------------------------------------------------------------------------
+
+export function useEvaluationPool() {
+  return useMutation({
+    mutationFn: (req: EvalPoolRequest) =>
+      api<EvalPoolResponse>("/evaluation/pool", { method: "POST", body: req }),
+  });
+}
+
+export function useUpdateQrels() {
+  return useMutation({
+    mutationFn: (req: EvalUpdateQrelsRequest) =>
+      api<EvalUpdateQrelsResponse>("/evaluation/qrels", {
+        method: "PATCH",
+        body: req,
+      }),
+  });
+}
+
+/** NDCG@K for several rankings scored against the same qrels. */
+export function useCompareNdcg<M extends string>() {
+  return useMutation({
+    mutationFn: async (req: {
+      rankings: Record<M, string[]>;
+      qrels: EvalNdcgRequest["qrels"];
+      k: number;
+    }) => {
+      const entries = await Promise.all(
+        (Object.entries(req.rankings) as [M, string[]][]).map(
+          async ([method, rankedChunkIds]) => {
+            const res = await api<EvalNdcgResponse>("/evaluation/ndcg", {
+              method: "POST",
+              body: { rankedChunkIds, qrels: req.qrels, k: req.k },
+            });
+            return [method, res] as const;
+          },
+        ),
+      );
+      return Object.fromEntries(entries) as Record<M, EvalNdcgResponse>;
+    },
   });
 }

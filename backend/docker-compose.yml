@@ -214,6 +214,17 @@ services:
     volumes:
       - hf_cache:/data
 
+  # HuggingFace Text Embeddings Inference for evaluation
+  # (sentence-transformers/all-MiniLM-L6-v2, 384-dim)
+  evaluation-minilm:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.6
+    platform: linux/amd64
+    command: --model-id sentence-transformers/all-MiniLM-L6-v2 --port 80
+    ports:
+      - '8081:80'
+    volumes:
+      - minilm_cache:/data
+
   # Grafana OpenTelemetry LGTM (Loki, Grafana, Tempo, Mimir)
   otel-lgtm:
     image: grafana/otel-lgtm
@@ -234,3 +245,4 @@ volumes:
   seaweeddata:
   backend_node_modules:
   hf_cache:
+  minilm_cache:
