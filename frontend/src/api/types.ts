@@ -148,3 +148,22 @@ export interface EmbedResponse {
   remainingChunks: number;
   tookMs: number;
 }
+
+// ---------------------------------------------------------------------------
+// RAG answer (POST /rag/ask)
+// ---------------------------------------------------------------------------
+
+export interface Citation {
+  chunkId?: string;
+  bookId: string;
+  title?: string;
+  author?: string;
+  chapterNo?: number;
+  pageNo?: number;
+  quoteSnippet: string;
+}
+
+export interface RagAnswer {
+  overview: string;
+  citations: Citation[];
+}
