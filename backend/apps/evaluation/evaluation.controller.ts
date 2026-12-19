@@ -2,12 +2,14 @@ import { BadRequestException, Controller, HttpException } from '@nestjs/common';
 import { MessagePattern, Payload, RpcException } from '@nestjs/microservices';
 import {
   EvalCalculateNdcgDto,
+  EvalMiniLmDto,
   EvalPoolChunksDto,
   EvalUpdateQrelsDto,
   PATTERNS,
 } from '@app/contracts';
 
 import { EvaluationService } from './evaluation.service';
+import { MiniLmEvaluationService } from './minilm-evaluation.service';
 
 // HttpExceptions don't survive the RMQ transport; re-throw them as
 // RpcException({ statusCode, message }) so the gateway maps them back to HTTP.
@@ -23,7 +25,10 @@ function toRpc(err: unknown): never {
 
 @Controller()
 export class EvaluationController {
-  constructor(private readonly evaluationService: EvaluationService) {}
+  constructor(
+    private readonly evaluationService: EvaluationService,
+    private readonly miniLmEvaluationService: MiniLmEvaluationService,
+  ) {}
 
   // Pool unique chunks from BM25, Dense, and Hybrid retrieval.
   @MessagePattern(PATTERNS.RETRIEVAL.EVAL_POOL)
@@ -89,6 +94,16 @@ export class EvaluationController {
         ...result,
         rankedChunkIds: (dto.rankedChunkIds ?? []).slice(0, dto.k),
       };
+    } catch (err) {
+      toRpc(err);
+    }
+  }
+
+  // Run the query through hybrid search and score the results with all-MiniLM-L6-v2.
+  @MessagePattern(PATTERNS.RETRIEVAL.EVAL_MINILM)
+  async evaluate_with_minilm(@Payload() dto: EvalMiniLmDto) {
+    try {
+      return await this.miniLmEvaluationService.evaluate(dto);
     } catch (err) {
       toRpc(err);
     }

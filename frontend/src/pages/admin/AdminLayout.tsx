@@ -12,6 +12,7 @@ export function AdminLayout() {
           <NavLink to="/admin/books">Books</NavLink>
           <NavLink to="/admin/upload">Upload</NavLink>
           <NavLink to="/admin/evaluation">Evaluation</NavLink>
+          <NavLink to="/admin/minilm-evaluation">MiniLM evaluation</NavLink>
         </nav>
       </header>
       <Outlet />

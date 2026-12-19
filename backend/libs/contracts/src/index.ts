@@ -50,6 +50,7 @@ export const PATTERNS = {
     EVAL_POOL: 'retrieval.evaluation.pool',
     EVAL_UPDATE_QRELS: 'retrieval.evaluation.updateQrels',
     EVAL_NDCG: 'retrieval.evaluation.ndcg',
+    EVAL_MINILM: 'retrieval.evaluation.minilm',
   },
   LLM: {
     SYNTHESIZE: 'llm.synthesize',
@@ -599,4 +600,13 @@ export class EvalCalculateNdcgDto {
 
   @ApiProperty({ example: 10, minimum: 1, description: 'Cutoff K' })
   k!: number;
+}
+
+export class EvalMiniLmDto {
+  @ApiProperty({
+    example: 'white whale',
+    description:
+      'Query run through hybrid search; results are scored with all-MiniLM-L6-v2',
+  })
+  query!: string;
 }

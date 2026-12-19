@@ -10,6 +10,7 @@ import { AdminLayout } from "./pages/admin/AdminLayout";
 import { BookEdit } from "./pages/admin/BookEdit";
 import { Dashboard } from "./pages/admin/Dashboard";
 import { Evaluation } from "./pages/admin/Evaluation";
+import { MiniLmEvaluation } from "./pages/admin/MiniLmEvaluation";
 import { Upload } from "./pages/admin/Upload";
 import { Login, Register } from "./pages/AuthPages";
 import { BookDetail } from "./pages/BookDetail";
@@ -67,6 +68,7 @@ const router = createBrowserRouter([
           { path: "books/:id", element: <BookEdit /> },
           { path: "upload", element: <Upload /> },
           { path: "evaluation", element: <Evaluation /> },
+          { path: "minilm-evaluation", element: <MiniLmEvaluation /> },
         ],
       },
       { path: "*", element: <NotFound /> },
