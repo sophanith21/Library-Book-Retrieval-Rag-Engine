@@ -148,3 +148,69 @@ export interface EmbedResponse {
   remainingChunks: number;
   tookMs: number;
 }
+
+// ---------------------------------------------------------------------------
+// Evaluation (pooling for relevance judgments)
+// ---------------------------------------------------------------------------
+
+export type RetrievalMethod = "bm25" | "dense" | "hybrid";
+
+/** chunkId is "bookId:chapterNo:chunkNo" */
+export interface EvalRetrievedChunk {
+  chunkId: string;
+  bookId: string;
+  title: string;
+}
+
+export interface EvalPoolRequest {
+  query: string;
+  k: number;
+}
+
+export interface EvalPoolResponse {
+  query: string;
+  k: number;
+  /** Top-K ranking returned by each retrieval method */
+  rankings: Record<RetrievalMethod, EvalRetrievedChunk[]>;
+  /** Unique chunk IDs across all three rankings */
+  pooledChunks: string[];
+  /** Full text of each pooled chunk (chunkId -> text) */
+  passages: Record<string, string>;
+  totalChunks: number;
+  /** Empty qrels to fill with relevance grades (0–3) */
+  qrels: Qrels;
+}
+
+export type Qrels = Record<string, number | null>;
+
+export interface EvalUpdateQrelsRequest {
+  /** Current qrels (chunkId -> grade or null) */
+  qrels: Qrels;
+  /** Grades to apply, 0 (not relevant) to 3 (highly relevant) */
+  judgments: Record<string, number>;
+}
+
+export interface EvalUpdateQrelsResponse {
+  message: string;
+  qrels: Qrels;
+}
+
+export interface EvalNdcgRequest {
+  /** Chunk IDs in the order the method ranked them */
+  rankedChunkIds: string[];
+  qrels: Qrels;
+  k: number;
+}
+
+export interface EvalNdcgResponse {
+  metric: string;
+  score: number;
+  dcg: number;
+  idcg: number;
+  /** The method's top K chunk IDs, in its order */
+  rankedChunkIds: string[];
+  /** Human grades in the method's order */
+  actualRelevance: number[];
+  /** The grades sorted best-first (the ranking IDCG uses) */
+  idealRelevance: number[];
+}
