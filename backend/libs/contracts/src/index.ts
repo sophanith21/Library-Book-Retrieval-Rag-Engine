@@ -47,6 +47,10 @@ export const PATTERNS = {
     SEARCH: 'retrieval.search',
     DENSE_SEARCH: 'retrieval.denseSearch',
     HYBRID_SEARCH: 'retrieval.hybridSearch',
+    EVAL_POOL: 'retrieval.evaluation.pool',
+    EVAL_UPDATE_QRELS: 'retrieval.evaluation.updateQrels',
+    EVAL_NDCG: 'retrieval.evaluation.ndcg',
+    EVAL_MINILM: 'retrieval.evaluation.minilm',
   },
   LLM: {
     SYNTHESIZE: 'llm.synthesize',
@@ -539,3 +543,70 @@ export class SynthesizeResponse {
 
 export * from './contracts.module';
 export * from './contracts.service';
+
+// ---------------------------------------------------------------------------
+// Evaluation (pooling, qrels, NDCG@K) — served by the retrieval service
+// ---------------------------------------------------------------------------
+
+export class EvalPoolChunksDto {
+  @ApiProperty({
+    example: 'white whale',
+    description: 'Query run through BM25, dense and hybrid search',
+  })
+  query!: string;
+
+  @ApiProperty({
+    example: 10,
+    minimum: 1,
+    maximum: 50,
+    description: 'Top K taken from each method',
+  })
+  k!: number;
+}
+
+export class EvalUpdateQrelsDto {
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: { type: 'integer', nullable: true },
+    example: { 'chunk-123': null, 'chunk-456': null },
+    description: 'Current qrels (chunkId -> grade or null)',
+  })
+  qrels!: Record<string, number | null>;
+
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: { type: 'integer', minimum: 0, maximum: 3 },
+    example: { 'chunk-123': 3, 'chunk-456': 0 },
+    description: 'Relevance judgments to apply (0-3)',
+  })
+  judgments!: Record<string, number>;
+}
+
+export class EvalCalculateNdcgDto {
+  @ApiProperty({
+    type: [String],
+    example: ['chunk-123', 'chunk-456'],
+    description: 'Chunk IDs in ranked order',
+  })
+  rankedChunkIds!: string[];
+
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: { type: 'integer', nullable: true },
+    example: { 'chunk-123': 3, 'chunk-456': 0 },
+    description: 'Judged qrels (chunkId -> grade)',
+  })
+  qrels!: Record<string, number | null>;
+
+  @ApiProperty({ example: 10, minimum: 1, description: 'Cutoff K' })
+  k!: number;
+}
+
+export class EvalMiniLmDto {
+  @ApiProperty({
+    example: 'white whale',
+    description:
+      'Query run through hybrid search; results are scored with all-MiniLM-L6-v2',
+  })
+  query!: string;
+}
