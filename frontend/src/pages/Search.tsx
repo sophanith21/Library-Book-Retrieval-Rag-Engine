@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { useSearch } from "../api/hooks";
 import { Cover } from "../components/Cover";
+import { RagAnswerPanel } from "../components/RagAnswerPanel";
 import {
   EmptyState,
   ErrorNotice,
@@ -52,6 +53,7 @@ export function Search() {
         </EmptyState>
       ) : (
         <>
+          {offset === 0 && <RagAnswerPanel query={q} />}
           <p className="muted small result-count">
             {formatNumber(search.data.total)}{" "}
             {search.data.total === 1 ? "book" : "books"} · {search.data.tookMs}{" "}

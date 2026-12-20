@@ -174,6 +174,12 @@ export class RetrievalService {
     const limit = clampInt(dto?.limit, DEFAULT_LIMIT, 1, MAX_LIMIT);
     const offset = clampInt(dto?.offset, 0, 0, MAX_OFFSET);
     const rrfK = clampInt(dto?.rrfK, 60, 1, 1000);
+    const topKChunks = clampInt(
+      dto?.topKChunks,
+      5,
+      1,
+      MAX_TOP_K_CHUNKS,
+    );
     const terms = analyzeQuery(query);
 
     if (!query) {
@@ -192,29 +198,43 @@ export class RetrievalService {
     }
 
     const candidateLimit = Math.min(200, Math.max(60, (limit + offset) * 3));
+    const candidateChunkLimit = Math.min(
+      MAX_TOP_K_CHUNKS,
+      Math.max(DEFAULT_TOP_K_CHUNKS, topKChunks * 4),
+    );
 
-    const [sparseRes, denseHits] = await Promise.all([
+    const [sparseRes, denseRes] = await Promise.all([
       (async () => {
-        if (terms.length === 0) return { termIds: [] as number[], hits: [] };
+        if (terms.length === 0) {
+          return {
+            termIds: [] as number[],
+            hits: [],
+            chunkIds: [] as string[],
+          };
+        }
         const termIds = [...(await this.repo.lookupTerms(terms)).values()];
-        if (termIds.length === 0) return { termIds, hits: [] };
-        const { hits } = await this.repo.rankBooks(termIds, candidateLimit, 0);
-        return { termIds, hits };
+        if (termIds.length === 0) {
+          return { termIds, hits: [], chunkIds: [] as string[] };
+        }
+        const [bookResults, chunkIds] = await Promise.all([
+          this.repo.rankBooks(termIds, candidateLimit, 0),
+          this.repo.rankChunks(termIds, candidateChunkLimit),
+        ]);
+        return { termIds, hits: bookResults.hits, chunkIds };
       })(),
       (async () => {
         try {
           const queryEmbedding = await this.embeddings.embedQuery(query);
-          const { hits } = await this.denseRepo.rankBooks(
-            queryEmbedding,
-            candidateLimit,
-            0,
-          );
-          return hits;
+          const [bookResults, chunkHits] = await Promise.all([
+            this.denseRepo.rankBooks(queryEmbedding, candidateLimit, 0),
+            this.denseRepo.rankChunks(queryEmbedding, candidateChunkLimit),
+          ]);
+          return { hits: bookResults.hits, chunkHits };
         } catch (err) {
           this.logger.warn(
             `Dense search unavailable during hybridSearch; falling back to sparse BM25: ${err instanceof Error ? err.message : err}`,
           );
-          return [];
+          return { hits: [], chunkHits: [] };
         }
       })(),
     ]);
@@ -251,7 +271,7 @@ export class RetrievalService {
       });
     });
 
-    denseHits.forEach((h, i) => {
+    denseRes.hits.forEach((h, i) => {
       const rank = i + 1;
       const contrib = 1 / (rrfK + rank);
       const existing = byBook.get(h.bookId);
@@ -272,6 +292,47 @@ export class RetrievalService {
         });
       }
     });
+
+    const denseChunkIds = denseRes.chunkHits.map((chunk) => chunk.chunkId);
+    const fusedChunkIds = reciprocalRankFusion(
+      sparseRes.chunkIds,
+      denseChunkIds,
+      rrfK,
+      topKChunks,
+    );
+    const storedChunks = await this.denseRepo.findChunksByIds(fusedChunkIds);
+    const chunksById = new Map(
+      storedChunks.map((chunk) => [chunk.chunkId, chunk]),
+    );
+    const sparseChunkRanks = new Map(
+      sparseRes.chunkIds.map((id, index) => [id, index + 1]),
+    );
+    const denseChunkRanks = new Map(
+      denseChunkIds.map((id, index) => [id, index + 1]),
+    );
+    const topFusedChunks: RankedChunk[] = [];
+
+    for (const chunkId of fusedChunkIds) {
+      const chunk = chunksById.get(chunkId);
+      if (!chunk) continue;
+
+      const sparseRank = sparseChunkRanks.get(chunkId);
+      const denseRank = denseChunkRanks.get(chunkId);
+      topFusedChunks.push({
+        chunkId: chunk.chunkId,
+        bookId: chunk.bookId,
+        title: chunk.title ?? undefined,
+        author: chunk.author,
+        chapterNo: chunk.chapterNo,
+        chunkNo: chunk.chunkNo,
+        content: chunk.content,
+        sparseRank,
+        denseRank,
+        rrfScore:
+          (sparseRank ? 1 / (rrfK + sparseRank) : 0) +
+          (denseRank ? 1 / (rrfK + denseRank) : 0),
+      });
+    }
 
     const fused = [...byBook.values()].sort(
       (a, b) => b.rrfScore - a.rrfScore || a.bookId.localeCompare(b.bookId),
@@ -300,17 +361,6 @@ export class RetrievalService {
       snippet: buildSnippet(e.content, spans.get(e.chunkId) ?? []),
     }));
 
-    const topFusedChunks: RankedChunk[] = fused.slice(0, 5).map((e) => ({
-      chunkId: e.chunkId,
-      bookId: e.bookId,
-      chapterNo: e.chapterNo,
-      chunkNo: e.chunkNo,
-      content: e.content,
-      sparseRank: e.sparseRank,
-      denseRank: e.denseRank,
-      rrfScore: e.rrfScore,
-    }));
-
     const books: SearchResultBookCard[] = results.map((r) => ({
       bookId: r.bookId,
       title: r.title,
@@ -331,33 +381,5 @@ export class RetrievalService {
       topFusedChunks,
       books,
     };
-  }
-
-  async hybridChunkIds(dto: DenseSearchQueryDto): Promise<string[]> {
-    const query = String(dto?.query ?? '')
-      .trim()
-      .slice(0, MAX_QUERY_LENGTH);
-    const topK = clampInt(
-      dto?.topKChunks,
-      DEFAULT_TOP_K_CHUNKS,
-      1,
-      MAX_TOP_K_CHUNKS,
-    );
-
-    const [dense, sparseIds] = await Promise.all([
-      this.denseSearch({ ...dto, topKChunks: topK }),
-      this.sparseChunkIds(query, topK),
-    ]);
-
-    const denseIds = dense.topChunks.map((c) => c.chunkId);
-    return reciprocalRankFusion(sparseIds, denseIds);
-  }
-
-  private async sparseChunkIds(query: string, topK: number): Promise<string[]> {
-    const terms = analyzeQuery(query);
-    if (terms.length === 0) return [];
-    const termIds = [...(await this.repo.lookupTerms(terms)).values()];
-    if (termIds.length === 0) return [];
-    return this.repo.rankChunks(termIds, topK);
   }
 }

@@ -22,6 +22,7 @@ import type {
   EvalUpdateQrelsRequest,
   EvalUpdateQrelsResponse,
   IndexStats,
+  RagAnswer,
   SearchResponse,
   UploadBookResponse,
 } from "./types";
@@ -101,6 +102,25 @@ export function useSearch(q: string, offset: number, limit = 10) {
     enabled: q.trim().length > 0,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+  });
+}
+
+/**
+ * LLM answer grounded in the top retrieved passages. Runs separately from
+ * useSearch so results show immediately while the model is still generating.
+ */
+export function useRagAnswer(q: string, enabled = true) {
+  const query = q.trim();
+  return useQuery({
+    queryKey: ["ragAnswer", query],
+    queryFn: ({ signal }) =>
+      api<RagAnswer>("/rag/ask", { body: { query }, signal }),
+    enabled: enabled && query.length > 0,
+    // Generation is slow and deterministic enough: don't redo it on refocus.
+    staleTime: Infinity,
+    gcTime: 30 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }
 

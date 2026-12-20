@@ -717,6 +717,62 @@ textarea.input {
   padding-bottom: 1rem;
   border-bottom: 1px solid var(--rule);
 }
+.rag-answer {
+  margin: 0 0 1.75rem;
+  padding: 1.1rem 1.25rem;
+  background: var(--accent-soft);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 40%, var(--rule));
+  border-radius: var(--radius);
+}
+.rag-answer-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+.rag-answer-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--accent);
+}
+.rag-overview {
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  line-height: 1.7;
+  white-space: pre-line;
+  margin: 0.25rem 0 0.75rem;
+}
+.rag-sources-title {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin: 1rem 0 0.5rem;
+}
+.rag-citations {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.rag-citation {
+  padding: 0.6rem 0.8rem;
+  background: var(--surface);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+}
+.rag-citation blockquote {
+  margin: 0 0 0.3rem;
+  font-family: var(--serif);
+  font-style: italic;
+  line-height: 1.55;
+}
+.rag-disclaimer {
+  margin: 0.9rem 0 0;
+}
 .results {
   list-style: none;
   padding: 0;

@@ -11,6 +11,7 @@ import { HealthController } from './health.controller';
 import { MiniLmEvaluationGatewayController } from './minilm-evaluation.controller';
 import { IndexingGatewayController } from './indexing.controller';
 import { SearchGatewayController } from './search.controller';
+import { RagGatewayController } from './rag.controller';
 
 const rmqClient = (name: string, queue: string) => ({
   name,
@@ -29,6 +30,7 @@ const rmqClient = (name: string, queue: string) => ({
       rmqClient(SERVICES.BOOK, QUEUES.BOOK),
       rmqClient(SERVICES.INDEXING, QUEUES.INDEXING),
       rmqClient(SERVICES.RETRIEVAL, QUEUES.RETRIEVAL),
+      rmqClient(SERVICES.LLM, QUEUES.LLM),
     ]),
   ],
   controllers: [
@@ -40,6 +42,7 @@ const rmqClient = (name: string, queue: string) => ({
     MiniLmEvaluationGatewayController,
     IndexingGatewayController,
     SearchGatewayController,
+    RagGatewayController,
   ],
   providers: [ApiGatewayService, AuthGuard],
 })

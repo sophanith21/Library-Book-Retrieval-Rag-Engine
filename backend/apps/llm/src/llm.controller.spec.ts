@@ -1,22 +1,51 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { SynthesizeQueryDto, SynthesizeResponse } from '@app/contracts';
 import { LlmController } from './llm.controller';
-import { LlmService } from './llm.service';
+import { RagService } from './rag/rag.service';
 
 describe('LlmController', () => {
-  let llmController: LlmController;
+  let controller: LlmController;
+  const ragService = {
+    synthesize: jest.fn(
+      (request: SynthesizeQueryDto): Promise<SynthesizeResponse> =>
+        Promise.resolve({
+          overview: request.query,
+          citations: [],
+        }),
+    ),
+  };
 
   beforeEach(async () => {
-    const app: TestingModule = await Test.createTestingModule({
+    jest.clearAllMocks();
+
+    const module: TestingModule = await Test.createTestingModule({
       controllers: [LlmController],
-      providers: [LlmService],
+      providers: [{ provide: RagService, useValue: ragService }],
     }).compile();
 
-    llmController = app.get<LlmController>(LlmController);
+    controller = module.get<LlmController>(LlmController);
   });
 
-  describe('root', () => {
-    it('should return "Hello World!"', () => {
-      expect(llmController.getHello()).toBe('Hello World!');
-    });
+  it('passes the synthesis request to RagService', async () => {
+    const request: SynthesizeQueryDto = {
+      query: 'What does the passage say?',
+      chunks: [
+        {
+          chunkId: 'chunk-1',
+          bookId: 'book-1',
+          content: 'A relevant passage.',
+        },
+      ],
+    };
+    const response: SynthesizeResponse = {
+      overview: 'The passage says ...',
+      citations: [],
+    };
+
+    ragService.synthesize.mockResolvedValue(response);
+
+    await expect(controller.synthesize(request)).resolves.toEqual(response);
+    expect(ragService.synthesize).toHaveBeenCalledWith(request);
   });
 });
